@@ -251,7 +251,10 @@ concurrency:
 
 A cancelled job still cancels the org-side deployment: the job id is read out of
 the CLI's output as it appears and saved to the job environment, so the cleanup
-step can cancel it even when the process that started it is gone.
+step can cancel it even when the process that started it is gone. Releases up to
+2.3.0 sent the cancel with a `--no-prompt` that `sf project deploy cancel` does
+not take; the CLI refused it before the org was asked, so every cancelled run, and
+every run that gave up waiting, left its deployment running in the org.
 
 ## Asking the org how the deployment is going
 
