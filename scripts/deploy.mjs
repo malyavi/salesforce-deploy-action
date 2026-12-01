@@ -219,13 +219,15 @@ async function promote({tag, record}, delta, ran) {
   }
 
   const scope = {label: `the delta, as validated by \`${tag}\``, promotedFrom: deployId};
-  const args = ['--job-id', deployId, '--wait', String(config.waitMinutes)];
+  const args = ['--job-id', deployId];
 
   let result;
   try {
     result = await deploy(args, {
       verb: 'quick',
       orgAlias: config.orgAlias,
+      waitMinutes: config.waitMinutes,
+      intervalSeconds: config.pollInterval,
       promotedFrom: deployId,
       onJobId: (jobId) => registerActiveDeployment(jobId, config.orgAlias)
     });
@@ -284,8 +286,7 @@ async function send(scope, headSha, ran, testNote = '') {
   const args = [
     ...scope.args,
     '--test-level', ran.testLevel,
-    ...ran.tests.flatMap((name) => ['--tests', name]),
-    '--wait', String(config.waitMinutes)
+    ...ran.tests.flatMap((name) => ['--tests', name])
   ];
 
   let result;
@@ -294,6 +295,8 @@ async function send(scope, headSha, ran, testNote = '') {
       // `validate` is check-only: it runs the same tests and saves nothing.
       verb: config.checkOnly ? 'validate' : 'start',
       orgAlias: config.orgAlias,
+      waitMinutes: config.waitMinutes,
+      intervalSeconds: config.pollInterval,
       onJobId: (jobId) => registerActiveDeployment(jobId, config.orgAlias)
     });
   } catch (thrown) {

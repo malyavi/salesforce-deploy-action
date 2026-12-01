@@ -130,6 +130,13 @@ inputs:
     description: How long to wait for the org before giving up.
     required: false
     default: '30'
+  poll-interval:
+    description: >-
+      The longest pause, in seconds, between two readings of the deployment's
+      status while the org runs it; the first readings come sooner. Each
+      reading is one request against the org's daily API allowance. At least 5.
+    required: false
+    default: '30'
   api-version:
     description: >-
       API version for a rewritten destructive manifest. Read from
@@ -253,6 +260,7 @@ runs:
         INPUT_TEST_LEVEL: ${{ inputs.test-level }}
         INPUT_TESTS: ${{ inputs.tests }}
         INPUT_WAIT_MINUTES: ${{ inputs.wait-minutes }}
+        INPUT_POLL_INTERVAL: ${{ inputs.poll-interval }}
         INPUT_API_VERSION: ${{ inputs.api-version }}
         INPUT_MOVE_ANCHOR: ${{ inputs.move-anchor }}
         INPUT_TAG_PREFIX: ${{ inputs.tag-prefix }}
