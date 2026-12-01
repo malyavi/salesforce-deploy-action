@@ -167,6 +167,7 @@ name, before anything is installed.
 | `test-level` | `RunLocalTests` | Production accepts nothing less for a package with Apex in it; a sandbox may take `NoTestRun`. A UI-only delta runs at `NoTestRun` regardless; see above. |
 | `tests` | — | Classes for `RunSpecifiedTests`. |
 | `wait-minutes` | `30` | How long to wait for the org. |
+| `poll-interval` | `30` | The longest pause, in seconds, between two readings of the deployment's status; at least 5. Each reading is one API request; see below. |
 | `api-version` | from `sfdx-project.json` | Only used when rewriting a pruned manifest. |
 
 ### The anchor and the run
@@ -251,6 +252,21 @@ concurrency:
 A cancelled job still cancels the org-side deployment: the job id is read out of
 the CLI's output as it appears and saved to the job environment, so the cleanup
 step can cancel it even when the process that started it is gone.
+
+## Asking the org how the deployment is going
+
+Twice a minute, not every second. The CLI's own `--wait` reads the status once a
+second for as long as the org works, and every reading is a request against the
+org's daily API allowance: a deployment that ran the Apex tests for fifteen
+minutes spent about nine hundred of them on asking, so a Developer Edition org's
+15,000 a day lasted a handful of merges. The deployment — a quick deploy
+included — is started with `--async` instead, its status read with
+`sf project deploy report` five, ten and twenty seconds in and then every
+`poll-interval` seconds (30 by default), each reading a line in the job log, and
+once it ends the CLI prints the full report — components, failures and tests —
+as it did when it waited itself. The same fifteen minutes cost about
+thirty-five requests. A reading that fails is tried again; after five in a row,
+or once `wait-minutes` has passed, the run cancels the deployment and fails.
 
 ## Requirements
 

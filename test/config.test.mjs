@@ -78,6 +78,19 @@ describe('resolveConfig', () => {
     process.env.INPUT_TEST_LEVEL = 'RunSpecifiedTests';
     await assert.rejects(() => resolveConfig(), /needs the `tests` input/);
   });
+
+  it('reads the status every thirty seconds unless told otherwise', async () => {
+    withJwt();
+    assert.equal((await resolveConfig()).pollInterval, 30);
+    process.env.INPUT_POLL_INTERVAL = '60';
+    assert.equal((await resolveConfig()).pollInterval, 60);
+  });
+
+  it('refuses a poll interval short enough to spend the org\'s API allowance', async () => {
+    withJwt();
+    process.env.INPUT_POLL_INTERVAL = '1';
+    await assert.rejects(() => resolveConfig(), /`poll-interval` input must be at least 5 seconds, not 1/);
+  });
 });
 
 describe('resolveCredentials', () => {
