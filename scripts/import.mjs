@@ -19,9 +19,9 @@ import {installToolchain}                              from '../lib/toolchain.mj
  * changed.
  *
  * Reads the types the org has, lists each one's components, retrieves the
- * org's own and writes them as source. A type that cannot be read is reported
- * and the rest go on; a request Malyavi declines ends the run, since the next
- * would be declined too.
+ * org's own and writes them as source. A type or a folder that cannot be read
+ * is reported and the rest go on; a request Malyavi declines ends the run,
+ * since the next would be declined too.
  *
  * Every request to the org is a read; see `lib/metadata-soap.mjs` for why that
  * is this action's to keep.
@@ -32,6 +32,12 @@ import {installToolchain}                              from '../lib/toolchain.mj
  * hundreds of its own list views that it then cannot find.
  */
 const MAX_PROBLEMS = 5;
+
+/**
+ * Asks made of Malyavi for one request, about five minutes of them. Files are
+ * written at the end, so giving up sooner would lose all a long run has read.
+ */
+const MAX_ASKS = 10;
 
 /**
  * Resolves the inputs.
@@ -69,7 +75,7 @@ function resolveConfig() {
  */
 async function main() {
   const config = resolveConfig();
-  const client = malyaviClient(config.malyavi);
+  const client = malyaviClient({...config.malyavi, maxAsks: MAX_ASKS});
   client.requireIdentity();
   withholdFromCommands(JOB_SECRETS);
 
@@ -105,7 +111,7 @@ async function main() {
   const refused = rows.filter(({why}) => why);
   if (refused.length > 0 && refused.length === rows.length) {
     throw new ConfigError(
-      `Nothing could be read from the org; ${refused.length} types were refused. First: ${refused[0].type}: ${refused[0].why}`
+      `Nothing could be read from the org; ${refused.length} reads were refused. First: ${refused[0].type}: ${refused[0].why}`
     );
   }
 
@@ -168,6 +174,10 @@ async function typesOf(org) {
  * Lists and retrieves the types of one retrieve, and puts a row for each on the
  * report.
  *
+ * **All of them or none.** They are read together because they share a file, so
+ * without one of them the file would come back incomplete and replace a whole
+ * one in the repository.
+ *
  * @param {Array<{ name: string, inFolder: boolean }>} types The types
  * @param {{ org: object, config: object, scratch: string, rows: object[] }} run The org, the configuration, where to keep files, and the report
  * @return {Promise<{ zip: string, manifest: string, rows: object[] }|null>} What was retrieved, or null when there was nothing or it failed
@@ -177,14 +187,25 @@ async function readTypes(types, {org, config, scratch, rows}) {
   const wanted = [];
   for (const type of types) {
     try {
-      const members = await membersOf(type, org);
+      const {members, missed} = await membersOf(type, org);
+      for (const {folder, why} of missed) {
+        const row = {type: `${type.name} in ${folder}`, count: 0};
+        rows.push(row);
+        refuse([row], 'not listed', why);
+      }
       if (members.length > 0) {
         wanted.push({name: type.name, members});
       }
     } catch (thrown) {
+      const why = reasonOf(thrown);
       const row = {type: type.name, count: 0};
-      rows.push(row);
-      refuse([row], 'not listed', reasonOf(thrown));
+      const others = types.filter((other) => other !== type).map(({name}) => ({type: name, count: 0}));
+      rows.push(row, ...others);
+      refuse([row], 'not listed', why);
+      if (others.length > 0) {
+        refuse(others, 'not read', `kept in one file with ${type.name}, which could not be listed`);
+      }
+      return null;
     }
   }
   if (wanted.length === 0) {
@@ -214,23 +235,30 @@ async function readTypes(types, {org, config, scratch, rows}) {
 }
 
 /**
- * The org's own components of a type, its folders among them.
+ * The org's own components of a type, its folders among them. A folder that
+ * cannot be listed is left out alone: what the others hold is in files of its
+ * own.
  *
  * @param {{ name: string, inFolder: boolean }} type The type
  * @param {object} org The org
- * @return {Promise<string[]>} Their names, in order
+ * @return {Promise<{ members: string[], missed: Array<{ folder: string, why: string }> }>} Their names, in order, and the folders left out
  * @throws {Error} When the type cannot be listed
  */
 async function membersOf({name, inFolder}, org) {
   if (!inFolder) {
-    return sorted(ownNames(name, await org.list(name)));
+    return {members: sorted(ownNames(name, await org.list(name))), missed: []};
   }
   const folders = ownNames(name, await org.list(folderTypeOf(name)));
-  const names = [...folders];
+  const names = [];
+  const missed = [];
   for (const folder of folders) {
-    names.push(...ownNames(name, await org.list(name, folder)));
+    try {
+      names.push(folder, ...ownNames(name, await org.list(name, folder)));
+    } catch (thrown) {
+      missed.push({folder, why: reasonOf(thrown)});
+    }
   }
-  return sorted(names);
+  return {members: sorted(names), missed};
 }
 
 const sorted = (names) => [...new Set(names)].sort();
@@ -279,7 +307,7 @@ function render(rows, total) {
     '',
     '| Type | Components |',
     '|---|---|',
-    ...rows.map(({type, count, what, why}) => `| ${type} | ${why ? `${what}: ${cell(why)}` : count} |`),
+    ...rows.map(({type, count, what, why}) => `| ${cell(type)} | ${why ? `${what}: ${cell(why)}` : count} |`),
     '',
     'Custom metadata records are left out, since they often hold keys. Labels and Apex are not, and can hold one too: ' +
     'look through them before sharing this repository.'

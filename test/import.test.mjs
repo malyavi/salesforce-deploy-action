@@ -248,10 +248,50 @@ describe('an import that cannot read everything', () => {
     assert.match(summary, /\| CustomObject \| not written: Component conversion failed: objects\/Deal__c\.object \|/);
   });
 
+  it('leaves a file alone when one of the types that share it cannot be listed', () => {
+    const path = 'force-app/main/default/sharingRules/Account.sharingRules-meta.xml';
+    run();
+    for (const unlisted of ['SharingRules', 'SharingCriteriaRule']) {
+      const {status, summary, log} = run({
+        unlisted: {[unlisted]: 'Not now'}, files: {...ORG.files, SharingOwnerRule: {'sharingRules/Account.sharingRules-meta.xml': 'O1'}}
+      });
+      assert.equal(status, 0);
+      assert.equal(pushed('show', `main:${path}`), 'O1 C1');
+      assert.equal(log.some(({retrieves}) => retrieves?.some((name) => name.startsWith('Sharing'))), false);
+      assert.match(summary, new RegExp(`\\| ${unlisted} \\| not listed: INVALID_TYPE: Not now \\|`));
+      assert.match(summary, new RegExp(`\\| SharingOwnerRule \\| not read: kept in one file with ${unlisted}, which could not be listed \\|`));
+    }
+  });
+
+  it('leaves out only the folder that cannot be listed, and names it', () => {
+    const lists = {...ORG.lists, ReportFolder: ['Bad', 'Good'], 'Report/Good': ['Good/Won']};
+    const {status, summary, log} = run({lists, unlisted: {'Report/Bad': 'No access'}});
+    assert.equal(status, 0);
+    assert.deepEqual(log.find(({retrieves}) => retrieves?.includes('Report')).members, ['Good', 'Good/Won']);
+    assert.match(summary, /\| Report in Bad \| not listed: INVALID_TYPE: No access \|/);
+    assert.match(summary, /\| Report \| 2 \|/);
+  });
+
+  it('keeps reading a retrieve after a reading that failed', () => {
+    const {status, summary} = run({unread: 4});
+    assert.equal(status, 0);
+    assert.match(summary, /^## Imported 10 components\n/);
+  });
+
+  it('waits out an outage of Malyavi, and gives up on one that lasts', () => {
+    const {status, summary} = run({outage: {after: 12, asks: 9}});
+    assert.equal(status, 0);
+    assert.match(summary, /^## Imported 10 components\n/);
+
+    const lasting = run({outage: {after: 12, asks: 10}});
+    assert.equal(lasting.status, 1);
+    assert.match(lasting.output, /::error::Malyavi is down\./);
+  });
+
   it('fails with the first reason when nothing could be read', () => {
     const {status, output} = run({types: [{name: 'ApexClass'}, {name: 'Flow'}], unlisted: {Flow: 'No'}, refuse: {ApexClass: 'Denied'}});
     assert.equal(status, 1);
-    assert.match(output, /::error::Nothing could be read from the org; 2 types were refused\. First: ApexClass: Denied/);
+    assert.match(output, /::error::Nothing could be read from the org; 2 reads were refused\. First: ApexClass: Denied/);
     assert.equal(pushed('rev-list', '--count', 'main'), '1');
   });
 

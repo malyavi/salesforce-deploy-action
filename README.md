@@ -244,10 +244,15 @@ back into itself. Run again, it commits only what changed in the org since.
 Something deleted in the org stays in the repository. A large org takes a while:
 the job may run for three hours.
 
-**A type that cannot be read does not stop the rest.** The run's summary names it
-and why, beside the count of every type that was imported. The run fails when
-nothing could be read, when Malyavi declines, and when the branch was changed
-meanwhile, which running it again settles.
+**A type that cannot be read does not stop the rest**, and neither does a folder
+of reports, dashboards or email templates. The run's summary names it and why,
+beside the count of every type that was imported. Types that share a file, such as
+the kinds of sharing rule, are imported together or not at all, so a file in the
+repository is never replaced by part of one.
+
+The run fails when nothing could be read, when Malyavi declines, and when the
+branch was changed meanwhile, which running it again settles. When Malyavi cannot
+be reached, the run keeps asking for about five minutes before it gives up.
 
 **What it leaves out:**
 

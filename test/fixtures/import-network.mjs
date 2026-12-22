@@ -9,7 +9,9 @@ import {ACCESS_TOKEN, INSTANCE_URL, MALYAVI_URL, ORG_ID} from './org.mjs';
  * `FAKE_ORG` is JSON: `types`, each described type with its `children` and
  * whether it is `inFolder`; `lists`, the rows of a type, or of `type/folder`;
  * `files`, what a retrieve of a type holds, by path; `refuse`, a type to the
- * reason its retrieve fails, and `unlisted` likewise for its listing;
+ * reason its retrieve fails, and `unlisted` likewise for its listing, or that of
+ * `type/folder`; `unread`, how many readings of a retrieve fail first; `outage`,
+ * how many asks Malyavi fails, `after` how many it answered;
  * `malyavi`, a refusal of every ask; `redirect`, where Malyavi sends every ask
  * on to; `orgUrl`, the org's address it answers when that is not the org's own;
  * `stale`, how many proofs are refused first.
@@ -31,6 +33,8 @@ const fault = (code, text) => soap(
 const all = (xml, name) => [...xml.matchAll(new RegExp(`<m:${name}>([^<]*)</m:${name}>`, 'g'))].map(([, text]) => text);
 
 let proofs = 0;
+let unread = org.unread ?? 0;
+let down = org.outage?.asks ?? 0;
 let audience = '';
 let stale = org.stale ?? 0;
 const retrieves = [];
@@ -53,6 +57,10 @@ globalThis.fetch = async (address, {headers = {}, body = ''} = {}) => {
     }
     if (org.malyavi || ask.org_id !== ORG_ID) {
       return json(403, org.malyavi ?? {error: 'repository_not_registered', message: 'Not registered.'});
+    }
+    if (down > 0 && proofs >= org.outage.after) {
+      down -= 1;
+      return json(503, {error: 'unavailable', message: 'Malyavi is down.'});
     }
     proofs += 1;
     return json(200, {
@@ -79,10 +87,11 @@ const ANSWERS = {
   ).join('')}<organizationNamespace></organizationNamespace></result></describeMetadataResponse>`),
 
   listMetadata(body, type, folder) {
-    if (org.unlisted?.[type]) {
-      return fault('INVALID_TYPE', org.unlisted[type]);
+    const listing = folder ? `${type}/${folder}` : type;
+    if (org.unlisted?.[listing]) {
+      return fault('INVALID_TYPE', org.unlisted[listing]);
     }
-    const rows = org.lists[folder ? `${type}/${folder}` : type] ?? [];
+    const rows = org.lists[listing] ?? [];
     return soap(rows.length === 0 ? '<listMetadataResponse/>' : `<listMetadataResponse>${rows.map((row) => {
       const {name, namespace = '', state} = typeof row === 'string' ? {name: row} : row;
       return `<result><fullName>${name}</fullName>${state ? `<manageableState>${state}</manageableState>` : ''}` +
@@ -97,6 +106,10 @@ const ANSWERS = {
   },
 
   checkRetrieveStatus(body) {
+    if (unread > 0) {
+      unread -= 1;
+      return fault('UNKNOWN_EXCEPTION', 'Try again');
+    }
     const retrieve = retrieves[Number(all(body, 'asyncProcessId')[0])];
     retrieve.readings += 1;
     if (retrieve.readings < 2) {

@@ -1,6 +1,7 @@
 import {after, before, describe, it} from 'node:test';
 import {readFileSync}                from 'node:fs';
 import assert                        from 'node:assert/strict';
+import {MalyaviRefusal}              from '../lib/malyavi.mjs';
 import {metadataSoap}                from '../lib/metadata-soap.mjs';
 
 /** The SOAP reads: what each sends, how an answer is read, and what a refusal or a slow retrieve does. */
@@ -123,6 +124,38 @@ describe('a retrieve', () => {
     const {retrieve} = soap([STARTED, [200, '<result><done>true</done><errorMessage>LIMIT_EXCEEDED: Too many files</errorMessage>' +
       '<status>Failed</status><zipFile xsi:nil="true"/></result>']]);
     await assert.rejects(() => retrieve([{name: 'A', members: ['B']}]), {message: 'LIMIT_EXCEEDED: Too many files'});
+  });
+
+  it('is read again after a reading that failed, and given up on after five in a row', async () => {
+    const DONE = [200, '<result><done>true</done><status>Succeeded</status><zipFile>AAAA</zipFile></result>'];
+    const failed = fault('UNKNOWN_EXCEPTION: Try again');
+    const four = Array(4).fill(failed);
+    const {retrieve, waits} = soap([STARTED, ...four, PENDING, ...four, DONE]);
+    assert.equal((await retrieve([{name: 'A', members: ['B']}])).zip.length, 3);
+    assert.deepEqual(waits, [2000, ...Array(9).fill(10_000)]);
+
+    const lost = soap([STARTED, ...four, failed, DONE]);
+    await assert.rejects(() => lost.retrieve([{name: 'A', members: ['B']}]),
+      {message: 'The retrieve could not be read 5 times in a row: UNKNOWN_EXCEPTION: Try again'});
+  });
+
+  it('ends at once when Malyavi declines a reading', async () => {
+    let asks = 0;
+    const {retrieve} = metadataSoap({
+      ask: async () => {
+        asks += 1;
+        if (asks > 1) {
+          throw new MalyaviRefusal('No.', {isFinal: true});
+        }
+        return {url: 'https://example.my.salesforce.com/services/Soap/m/68.0', method: 'POST', access_token: TOKEN, proof: 'p'};
+      }
+    }, {apiVersion: '67.0'}, {
+      sleep: async () => {
+      },
+      fetchImpl: async () => new Response(STARTED[1])
+    });
+    await assert.rejects(() => retrieve([{name: 'A', members: ['B']}]), MalyaviRefusal);
+    assert.equal(asks, 2);
   });
 
   it('is given up on after two hours', async () => {

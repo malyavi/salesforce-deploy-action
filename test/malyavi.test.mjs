@@ -139,6 +139,17 @@ describe('asking Malyavi', () => {
     assert.equal(asks.length, 4);
   });
 
+  it('keeps asking for about five minutes when the caller has the patience, but not once it is declined', async () => {
+    const down = [503, {error: 'org_unavailable', message: 'Later.'}];
+    const {ask, slept} = client(Array(10).fill(down), {target: {...ORG, maxAsks: 10}});
+    await assert.rejects(() => ask(OPERATION.STATUS), {message: 'Later.', isFinal: false});
+    assert.deepEqual(slept, [2, 4, 8, 16, 32, 60, 60, 60, 60]);
+
+    const declined = client([down, [403, REFUSED]], {target: {...ORG, maxAsks: 10}});
+    await assert.rejects(() => declined.ask(OPERATION.STATUS), {code: REFUSED.error, isFinal: true});
+    assert.equal(declined.asks.length, 2);
+  });
+
   it('waits as long as Malyavi says when it caps the requests, up to a minute', async () => {
     const capped = (seconds) => [429, {error: 'too_many_requests', message: 'Slow down.'}, {'Retry-After': seconds}];
     const {ask, slept} = client([capped('17'), capped('900'), [200, SIGNED]]);
