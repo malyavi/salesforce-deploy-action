@@ -8,7 +8,12 @@ import {withholdFromCommands}                          from '../lib/exec.mjs';
 import {commitImport}                                  from '../lib/import-commit.mjs';
 import {folderTypeOf, ownNames, plannedReads}          from '../lib/import-scope.mjs';
 import {ConfigError, failureMessage, input, listInput} from '../lib/inputs.mjs';
-import {JOB_SECRETS, malyaviClient, MalyaviRefusal}    from '../lib/malyavi.mjs';
+import {
+  errorTitle,
+  JOB_SECRETS,
+  malyaviClient,
+  MalyaviRefusal
+}                                                      from '../lib/malyavi.mjs';
 import {renderPackageXml}                              from '../lib/manifest.mjs';
 import {escaped, metadataSoap}                         from '../lib/metadata-soap.mjs';
 import {writeRetrieved}                                from '../lib/retrieved.mjs';
@@ -48,7 +53,10 @@ const MAX_ASKS = 10;
 function resolveConfig() {
   const malyavi = resolveMalyavi();
   if (!malyavi) {
-    throw new ConfigError('The `malyavi-org-id` input is required: an import reads the org through Malyavi.');
+    throw new ConfigError(
+      'The `malyavi-org-id` input is required: an import reads the org through Malyavi.',
+      {refusal: 'malyavi_org_id_invalid'}
+    );
   }
   const apiVersion = input('api-version', '68.0');
   if (!/^\d{2,3}\.0$/.test(apiVersion)) {
@@ -326,7 +334,7 @@ function scratchDir() {
 try {
   await main();
 } catch (thrown) {
-  error(failureMessage(thrown));
+  error(failureMessage(thrown), {title: errorTitle(thrown)});
   if (thrown instanceof MalyaviRefusal) {
     await summary(`## The import was refused\n\n${thrown.message}`);
   }

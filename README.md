@@ -178,6 +178,13 @@ A refusal by Malyavi is the run's failure, in Malyavi's own words. A proof that
 expired, a cap on requests and a lost connection are tried again, each time with
 a new proof.
 
+The error a refused run ends with is titled `malyavi-refused`, which GitHub's API
+answers as the annotation's `title`. That covers a run Malyavi declined, one where
+Malyavi or GitHub's identity token could not be reached, and a workflow file whose
+`malyavi-org-id` or `malyavi-url` is missing or malformed: none of them says
+anything about the changes. A deployment that failed has no such title. Match on
+the title, never on the wording.
+
 **A request that starts a deployment is the exception.** When its connection
 drops, or Salesforce answers with an error of its own, the org may have started
 the deployment all the same, and only the answer names it. So it is not sent

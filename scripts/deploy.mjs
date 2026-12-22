@@ -10,7 +10,7 @@ import {buildDelta, isEmpty, resolveScope}       from '../lib/delta.mjs';
 import {pruneDestructive, renderPruned}          from '../lib/destructive.mjs';
 import {renderFlowDeletions, stageFlowDeletions} from '../lib/flows.mjs';
 import {failureMessage}                          from '../lib/inputs.mjs';
-import {MalyaviRefusal}                          from '../lib/malyavi.mjs';
+import {errorTitle, MalyaviRefusal}              from '../lib/malyavi.mjs';
 import {findValidation}                          from '../lib/quick-deploy.mjs';
 import {
   summaryAfresh,
@@ -374,7 +374,7 @@ async function publishOutcome(outcome, deployId, anchor, promotedFrom) {
 try {
   await main();
 } catch (thrown) {
-  error(failureMessage(thrown));
+  error(failureMessage(thrown), {title: errorTitle(thrown)});
   if (thrown instanceof MalyaviRefusal) {
     await summary(summaryRefused(config, thrown));
   }

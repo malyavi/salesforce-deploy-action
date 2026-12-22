@@ -22,6 +22,7 @@ import {
  * record GitHub's tags hold; `promotionRefused`, whether the org turns the
  * quick deploy down; `refuse`, an operation to the refusal it gets, only when
  * asked `about` one deployment if the refusal names it;
+ * `identityStatus`, what GitHub answers when asked for an identity token;
  * `redirect`, where Malyavi sends every ask on to; `orgUrl`, the org's address it
  * answers when that is not the org's own;
  * `salesforce`, answers to give first, in order, to each operation — a status,
@@ -50,6 +51,9 @@ globalThis.fetch = async (address, {method = 'GET', headers = {}, body} = {}) =>
   if (url.startsWith('https://identity.test/')) {
     audience = new URL(url).searchParams.get('audience');
     log({identity: audience});
+    if (scenario.identityStatus) {
+      return json(scenario.identityStatus, {});
+    }
     return json(200, {value: 'an-identity-token'});
   }
   if (url.endsWith('/v1/deployments/requests')) {

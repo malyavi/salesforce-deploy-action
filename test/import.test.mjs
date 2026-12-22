@@ -285,7 +285,7 @@ describe('an import that cannot read everything', () => {
 
     const lasting = run({outage: {after: 12, asks: 10}});
     assert.equal(lasting.status, 1);
-    assert.match(lasting.output, /::error::Malyavi is down\./);
+    assert.match(lasting.output, /::error title=malyavi-refused::Malyavi is down\./);
   });
 
   it('fails with the first reason when nothing could be read', () => {
@@ -298,7 +298,7 @@ describe('an import that cannot read everything', () => {
   it('stops at once, in Malyavi\'s words, when Malyavi declines', () => {
     const {status, output, summary, log} = run({malyavi: {error: 'workflow_not_recognized', message: 'Not a workflow of ours.'}});
     assert.equal(status, 1);
-    assert.match(output, /::error::Not a workflow of ours\./);
+    assert.match(output, /::error title=malyavi-refused::Not a workflow of ours\./);
     assert.match(summary, /Not a workflow of ours\./);
     assert.equal(log.filter(({ask}) => ask).length, 1);
     assert.equal(log.some(({call}) => call), false);
@@ -324,11 +324,12 @@ describe('an import that should not start', () => {
   };
 
   it('refuses a run without an org, an address for Malyavi, a branch, an identity or a sound version', () => {
-    refused({INPUT_MALYAVI_ORG_ID: ''}, /`malyavi-org-id` input is required/);
-    refused({INPUT_MALYAVI_URL: ''}, /`malyavi-url` input is required/);
-    refused({INPUT_MALYAVI_URL: 'http://malyavi.test'}, /must be an https address/);
-    refused({GITHUB_REF: 'refs/tags/v1'}, /run it on a branch/);
-    refused({ACTIONS_ID_TOKEN_REQUEST_URL: ''}, /id-token: write/);
+    refused({INPUT_MALYAVI_ORG_ID: ''}, /::error title=malyavi-refused::The `malyavi-org-id` input is required/);
+    refused({INPUT_MALYAVI_ORG_ID: '', INPUT_MALYAVI_URL: ''}, /::error title=malyavi-refused::The `malyavi-org-id` input is required/);
+    refused({INPUT_MALYAVI_URL: ''}, /::error title=malyavi-refused::The `malyavi-url` input is required/);
+    refused({INPUT_MALYAVI_URL: 'http://malyavi.test'}, /::error title=malyavi-refused::.* must be an https address/);
+    refused({GITHUB_REF: 'refs/tags/v1'}, /::error::.*run it on a branch/);
+    refused({ACTIONS_ID_TOKEN_REQUEST_URL: ''}, /::error title=malyavi-refused::.*id-token: write/);
     refused({INPUT_API_VERSION: '68.0</m:version>'}, /must be a version such as 68\.0/);
   });
 
