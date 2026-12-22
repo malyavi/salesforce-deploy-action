@@ -24,7 +24,7 @@ function soap(answers, seams = {}) {
     ask: async (operation, details) => {
       asks.push({operation, ...details});
       return {
-        url: 'https://example.my.salesforce.com/services/Soap/m/68.0', instance_url: 'https://example.my.salesforce.com',
+        url: 'https://example.my.salesforce.com/services/Soap/m/68.0',
         method: 'POST', access_token: TOKEN, proof: `proof-${asks.length}`
       };
     }

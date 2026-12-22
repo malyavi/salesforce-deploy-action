@@ -16,6 +16,7 @@ name: Malyavi import
 #       uses: malyavi/salesforce-deploy-action/.github/workflows/import.yml@<release>
 #       with:
 #         org-id: 00D...
+#         malyavi-url: https://...
 #
 # What is left out, on purpose: what a package owns, standard objects and
 # fields (their custom fields and other customizations are read), custom
@@ -34,6 +35,10 @@ on:
         description: The 18-character id of the Salesforce org, which must have this repository registered with Malyavi.
         type: string
         required: true
+      malyavi-url:
+        description: Malyavi's address, as the workflow file it writes for the org gives it.
+        type: string
+        required: true
       source-dirs:
         description: The package directories, comma- or newline-separated. What the repository does not hold yet goes to the first.
         type: string
@@ -44,11 +49,6 @@ on:
         type: string
         required: false
         default: '68.0'
-      stage:
-        description: For Malyavi's own use. Leave it out.
-        type: string
-        required: false
-        default: production
 
 permissions: { }
 
@@ -90,7 +90,7 @@ jobs:
         uses: malyavi/salesforce-deploy-action/import@v2.4.0
         with:
           malyavi-org-id: ${{ inputs.org-id }}
-          malyavi-stage: ${{ inputs.stage }}
+          malyavi-url: ${{ inputs.malyavi-url }}
           source-dirs: ${{ inputs.source-dirs }}
           api-version: ${{ inputs.api-version }}
           sf-cli-version: 2.162.7

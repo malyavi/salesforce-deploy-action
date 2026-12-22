@@ -9,10 +9,9 @@ inputs:
   malyavi-org-id:
     description: The 18-character id of an org connected to Malyavi.
     required: true
-  malyavi-stage:
-    description: For Malyavi's own use. Leave it out.
-    required: false
-    default: production
+  malyavi-url:
+    description: Malyavi's address, as the workflow file it writes for the org gives it.
+    required: true
   source-dirs:
     description: >-
       The package directories, comma- or newline-separated. A component the
@@ -41,7 +40,7 @@ runs:
       shell: bash
       env:
         INPUT_MALYAVI_ORG_ID: ${{ inputs.malyavi-org-id }}
-        INPUT_MALYAVI_STAGE: ${{ inputs.malyavi-stage }}
+        INPUT_MALYAVI_URL: ${{ inputs.malyavi-url }}
         INPUT_SOURCE_DIRS: ${{ inputs.source-dirs }}
         INPUT_API_VERSION: ${{ inputs.api-version }}
         INPUT_SF_CLI_VERSION: ${{ inputs.sf-cli-version }}

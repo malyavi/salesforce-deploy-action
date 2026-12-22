@@ -1,5 +1,5 @@
-import {appendFileSync}                     from 'node:fs';
-import {ACCESS_TOKEN, INSTANCE_URL, ORG_ID} from './org.mjs';
+import {appendFileSync}                                  from 'node:fs';
+import {ACCESS_TOKEN, INSTANCE_URL, MALYAVI_URL, ORG_ID} from './org.mjs';
 
 /**
  * Preloaded with `--import`: GitHub's identity token, Malyavi and the SOAP
@@ -10,7 +10,9 @@ import {ACCESS_TOKEN, INSTANCE_URL, ORG_ID} from './org.mjs';
  * whether it is `inFolder`; `lists`, the rows of a type, or of `type/folder`;
  * `files`, what a retrieve of a type holds, by path; `refuse`, a type to the
  * reason its retrieve fails, and `unlisted` likewise for its listing;
- * `malyavi`, a refusal of every ask; `stale`, how many proofs are refused first.
+ * `malyavi`, a refusal of every ask; `redirect`, where Malyavi sends every ask
+ * on to; `orgUrl`, the org's address it answers when that is not the org's own;
+ * `stale`, how many proofs are refused first.
  */
 const org = JSON.parse(process.env.FAKE_ORG || '{}');
 const soon = globalThis.setTimeout;
@@ -29,24 +31,32 @@ const fault = (code, text) => soap(
 const all = (xml, name) => [...xml.matchAll(new RegExp(`<m:${name}>([^<]*)</m:${name}>`, 'g'))].map(([, text]) => text);
 
 let proofs = 0;
+let audience = '';
 let stale = org.stale ?? 0;
 const retrieves = [];
 
 globalThis.fetch = async (address, {headers = {}, body = ''} = {}) => {
   const url = String(address);
   if (url.startsWith('https://identity.test/')) {
-    log({identity: new URL(url).searchParams.get('audience')});
+    audience = new URL(url).searchParams.get('audience');
+    log({identity: audience});
     return json(200, {value: 'an-identity-token'});
   }
   if (url.endsWith('/v1/deployments/requests')) {
     const ask = JSON.parse(body);
-    log({ask, malyavi: new URL(url).host});
+    log({ask, malyavi: url.replace('/v1/deployments/requests', '')});
+    if (org.redirect) {
+      return new Response(null, {status: 307, headers: {Location: org.redirect}});
+    }
+    if (audience !== MALYAVI_URL) {
+      return json(401, {error: 'identity_token_refused', message: 'The token is made out to another address.'});
+    }
     if (org.malyavi || ask.org_id !== ORG_ID) {
       return json(403, org.malyavi ?? {error: 'repository_not_registered', message: 'Not registered.'});
     }
     proofs += 1;
     return json(200, {
-      method: 'POST', url: `${INSTANCE_URL}/services/Soap/m/68.0`, instance_url: INSTANCE_URL,
+      method: 'POST', url: `${org.orgUrl ?? INSTANCE_URL}/services/Soap/m/68.0`, instance_url: INSTANCE_URL,
       access_token: ACCESS_TOKEN, proof: `proof-${proofs}`
     });
   }

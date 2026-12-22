@@ -1,32 +1,45 @@
 import {describe, it} from 'node:test';
+import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import assert         from 'node:assert/strict';
 
 /**
- * What a customer reads. Their org is always on Malyavi's production, so the
- * input that says otherwise is there for Malyavi alone, and nothing public
- * tells them what else it takes.
+ * Where Malyavi is belongs to the workflow file it writes for an org. This
+ * repository is public and its releases cannot be changed, so an address or a
+ * stage named in it would be there for good.
  */
 
-const DEFINITIONS = {
-  'action.yml': 'malyavi-stage',
-  'import/action.yml': 'malyavi-stage',
-  '.github/workflows/deploy.yml': 'stage',
-  '.github/workflows/import.yml': 'stage'
-};
+const FILES = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {encoding: 'utf8'})
+  .split('\n').filter((path) => path && path !== 'test/public-docs.test.mjs');
 
-describe('Malyavi\'s stages', () => {
-  it('are not in the README', () => {
-    assert.doesNotMatch(readFileSync('README.md', 'utf8'), /\bstaging\b|`(?:malyavi-)?stage`/i);
+/** Hosts that only a test or an example can name. */
+const MADE_UP = /^malyavi\.(?:test|example)$/i;
+
+/** A stage, as an input, a variable or an audience. */
+const STAGE = /malyavi[-_]stage|inputs\.stage\b|malyavi-deployments-/i;
+
+describe('what this repository says of Malyavi', () => {
+  it('names no address of its', () => {
+    for (const path of FILES) {
+      const text = readFileSync(path, 'utf8');
+      const hosts = [...text.matchAll(/https?:\/\/([\w.-]*malyavi[\w-]*\.[\w.-]+|[\w.-]+\.amazonaws\.com)/gi)].map(([, host]) => host);
+      assert.deepEqual(hosts.filter((host) => !MADE_UP.test(host)), [], path);
+    }
   });
 
-  it('are not described by an input, which still defaults to production', () => {
-    for (const [path, name] of Object.entries(DEFINITIONS)) {
-      const text = readFileSync(path, 'utf8');
-      assert.doesNotMatch(text, /\bstaging\b/i, path);
-      const [, input] = text.match(new RegExp(`^( +)${name}:\\n((?:\\1 +.*\\n)+)`, 'm')).slice(1);
-      assert.match(input, /description: For Malyavi's own use\. Leave it out\.\n/, path);
-      assert.match(input, /default: production\n/, path);
+  it('names no stage of its', () => {
+    for (const path of FILES) {
+      // "Staging" is also what is done to a change, in the code; what callers read has no such use for it.
+      const named = path.endsWith('.mjs') ? STAGE : new RegExp(`${STAGE.source}|\\bstaging\\b`, 'i');
+      assert.equal(readFileSync(path, 'utf8').match(named)?.[0], undefined, path);
+    }
+  });
+
+  it('requires the address of a caller of either workflow', () => {
+    for (const path of ['.github/workflows/deploy.yml', '.github/workflows/import.yml']) {
+      const [, input] = readFileSync(path, 'utf8').match(/^ {6}malyavi-url:\n((?: {8}.*\n)+)/m);
+      assert.match(input, /required: true\n/, path);
+      assert.doesNotMatch(input, /default:/, path);
     }
   });
 });

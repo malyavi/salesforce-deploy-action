@@ -137,11 +137,13 @@ jobs:
     uses: malyavi/salesforce-deploy-action/.github/workflows/deploy.yml@v2.4.0
     with:
       org-id: 00Dxx0000001gERAAY
+      malyavi-url: https://malyavi.example   # as Malyavi gives it for the org
 ```
 
 | Input | Default | What it does |
 | --- | --- | --- |
 | `org-id` | — | The org's 18-character id. This repository must be registered with Malyavi for it. |
+| `malyavi-url` | — | Malyavi's address, `https` and with no trailing slash. The workflow file Malyavi writes when deployments are turned on holds the right one. |
 | `source-dirs` | `force-app` | The package directories. Give the validate workflow the same ones, or its validations cannot be promoted. |
 | `test-level` | `RunLocalTests` | The Apex tests a deployment runs. Production takes nothing below the default; a sandbox may take `NoTestRun`. |
 | `api-version` | `68.0` | Used only to write a project file for a repository that has none. |
@@ -193,9 +195,13 @@ one: it is there for the published workflow.
 - **None of the repository's code runs in the job.** Not its package scripts, and
   not through the CLI, which is installed from an empty directory, where the
   repository's `.npmrc` does not apply.
-- **No input changes the commit, the org's address or a command.** Malyavi's
-  address is not an input either: it comes from a list in the code, so the
-  identity token cannot be sent somewhere else.
+- **No input changes the commit, the org's address or a command.**
+- **The identity token is good only where it is sent.** Malyavi's address is an
+  input, so an edit to the calling workflow can change it. The token is made out
+  to that same address, and Malyavi refuses one made out to any other. A redirect
+  is not followed.
+- **Nothing is sent to an address that is not Salesforce's.** The org's address
+  comes with each proof, and has to be `https` on a `my.salesforce.com` host.
 - **Commands the action runs do not see the job's tokens.**
 - **The package holds only the repository's files.** A symbolic link, a source
   directory or a `replaceWithFile` that leads outside the checkout stops the run,
@@ -222,11 +228,13 @@ jobs:
     uses: malyavi/salesforce-deploy-action/.github/workflows/import.yml@v2.4.0
     with:
       org-id: 00Dxx0000001gERAAY
+      malyavi-url: https://malyavi.example   # as Malyavi gives it for the org
 ```
 
 | Input | Default | What it does |
 | --- | --- | --- |
 | `org-id` | — | The org's 18-character id. This repository must be registered with Malyavi for it. |
+| `malyavi-url` | — | Malyavi's address, `https` and with no trailing slash. The workflow file Malyavi writes when deployments are turned on holds the right one. |
 | `source-dirs` | `force-app` | The package directories. A component the repository holds is updated where it is; a new one goes to `main/default` in the first. |
 | `api-version` | `68.0` | The API version components are read in, and that of the project file written for a repository that has none. |
 
@@ -294,6 +302,7 @@ a credential passed together with `malyavi-org-id`.
 | `instance-url` | `https://login.salesforce.com` | `https://test.salesforce.com` for a sandbox. |
 | `auth-url` | — | An sfdx auth URL instead of the three above. |
 | `malyavi-org-id` | — | The 18-character id of an org connected to Malyavi, instead of a credential. For the published workflow; see above. |
+| `malyavi-url` | — | Malyavi's address. Required with `malyavi-org-id`, and not used without it. |
 | `org-alias` | `deploy-target` | Alias for the duration of the run; also names the key file. |
 
 ### What to deploy

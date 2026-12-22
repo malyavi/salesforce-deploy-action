@@ -5,8 +5,7 @@ import {tmpdir}                                                                 
 import {delimiter, dirname, join, resolve}                                       from 'node:path';
 import {pathToFileURL}                                                           from 'node:url';
 import assert                                                                    from 'node:assert/strict';
-import {MALYAVI_STAGES}                                                          from '../lib/malyavi.mjs';
-import {ACCESS_TOKEN, ORG_ID}                                                    from './fixtures/org.mjs';
+import {ACCESS_TOKEN, MALYAVI_URL, ORG_ID}                                       from './fixtures/org.mjs';
 
 /**
  * The whole import, run as the action's step runs it over a repository with a
@@ -106,6 +105,7 @@ function run(org = {}, env = {}) {
       ACTIONS_ID_TOKEN_REQUEST_URL: 'https://identity.test/token?api-version=2',
       ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'request-token',
       INPUT_MALYAVI_ORG_ID: ORG_ID,
+      INPUT_MALYAVI_URL: MALYAVI_URL,
       INPUT_SF_CLI_VERSION: '1.2.3',
       ...env
     }
@@ -182,13 +182,22 @@ describe('an import', () => {
     assert.equal(output.replaceAll(`::add-mask::${ACCESS_TOKEN}`, '').includes(ACCESS_TOKEN), false);
   });
 
-  it('goes to production when no stage is named, and to staging when that is', () => {
-    for (const [given, stage] of [['', 'production'], ['staging', 'staging']]) {
-      const {status, log} = run({}, {INPUT_MALYAVI_STAGE: given});
-      assert.equal(status, 0);
-      const {url, audience} = MALYAVI_STAGES[stage];
-      assert.deepEqual([...new Set(log.filter(({ask}) => ask).map(({malyavi}) => malyavi))], [new URL(url).host]);
-      assert.deepEqual([...new Set(log.filter(({identity}) => identity).map(({identity}) => identity))], [audience]);
+  it('sends the token only to the address it is made out to, which is the one given', () => {
+    const {log} = run();
+    assert.deepEqual([...new Set(log.filter(({ask}) => ask).map(({malyavi}) => malyavi))], [MALYAVI_URL]);
+    assert.deepEqual([...new Set(log.filter(({identity}) => identity).map(({identity}) => identity))], [MALYAVI_URL]);
+  });
+
+  it('follows no redirect, and sends the org\'s token to no address that is not Salesforce\'s', () => {
+    for (const [org, message] of [
+      [{redirect: 'https://elsewhere.test/v1/deployments/requests'}, /answered with a redirect \(307\)/],
+      [{orgUrl: 'https://elsewhere.test'}, /is not Salesforce's/]
+    ]) {
+      const {status, output, log} = run(org);
+      assert.equal(status, 1);
+      assert.match(output, message);
+      assert.equal(log.filter(({ask}) => ask).length, 1);
+      assert.equal(log.some(({call}) => call), false);
     }
   });
 
@@ -274,8 +283,10 @@ describe('an import that should not start', () => {
     assert.deepEqual(log, []);
   };
 
-  it('refuses a run without an org, a branch, an identity or a sound version', () => {
+  it('refuses a run without an org, an address for Malyavi, a branch, an identity or a sound version', () => {
     refused({INPUT_MALYAVI_ORG_ID: ''}, /`malyavi-org-id` input is required/);
+    refused({INPUT_MALYAVI_URL: ''}, /`malyavi-url` input is required/);
+    refused({INPUT_MALYAVI_URL: 'http://malyavi.test'}, /must be an https address/);
     refused({GITHUB_REF: 'refs/tags/v1'}, /run it on a branch/);
     refused({ACTIONS_ID_TOKEN_REQUEST_URL: ''}, /id-token: write/);
     refused({INPUT_API_VERSION: '68.0</m:version>'}, /must be a version such as 68\.0/);

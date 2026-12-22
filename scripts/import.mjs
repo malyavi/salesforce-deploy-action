@@ -79,7 +79,7 @@ async function main() {
   }));
   await prepareProject(config);
 
-  console.log(`Reading org ${config.malyavi.orgId} through Malyavi (${config.malyavi.stage}).`);
+  console.log(`Reading org ${config.malyavi.orgId} through Malyavi at ${config.malyavi.url}.`);
   const org = metadataSoap(client, config);
   const scratch = await scratchDir();
   const rows = [];

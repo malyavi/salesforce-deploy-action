@@ -46,13 +46,13 @@ describe('the published import workflow', () => {
     assert.match(JOBS, /uses: actions\/checkout@.*\n {8}with:\n {10}ref: \${{ github\.ref }}\n {10}persist-credentials: false\n/);
   });
 
-  it('takes these inputs and no others, and none decides the branch, an address or a command', () => {
+  it('takes these inputs and no others, and none decides the branch, the org\'s address or a command', () => {
     const inputs = CODE.split(/^ {4}inputs:$/m)[1].split(/^\S/m)[0];
     assert.deepEqual([...inputs.matchAll(/^ {6}([\w-]+):$/gm)].map(([, name]) => name),
-      ['org-id', 'source-dirs', 'api-version', 'stage']);
+      ['org-id', 'malyavi-url', 'source-dirs', 'api-version']);
     assert.deepEqual(given, {
       'malyavi-org-id': '${{ inputs.org-id }}',
-      'malyavi-stage': '${{ inputs.stage }}',
+      'malyavi-url': '${{ inputs.malyavi-url }}',
       'source-dirs': '${{ inputs.source-dirs }}',
       'api-version': '${{ inputs.api-version }}',
       'sf-cli-version': given['sf-cli-version']
