@@ -133,7 +133,7 @@ jobs:
       # so it has to be what the validate workflow calls the same org: the
       # branch.
       - name: Deploy the changed metadata
-        uses: malyavi/salesforce-deploy-action@v2.4.0
+        uses: malyavi/salesforce-deploy-action@v2.5.1
         with:
           malyavi-org-id: ${{ inputs.org-id }}
           malyavi-url: ${{ inputs.malyavi-url }}

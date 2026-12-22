@@ -134,7 +134,7 @@ jobs:
     permissions:
       contents: write   # a successful deployment moves the anchor tag
       id-token: write   # the job proves to Malyavi which workflow it is
-    uses: malyavi/salesforce-deploy-action/.github/workflows/deploy.yml@v2.4.0
+    uses: malyavi/salesforce-deploy-action/.github/workflows/deploy.yml@v2.5.1
     with:
       org-id: 00Dxx0000001gERAAY
       malyavi-url: https://malyavi.example   # as Malyavi gives it for the org
@@ -177,6 +177,13 @@ modes.
 A refusal by Malyavi is the run's failure, in Malyavi's own words. A proof that
 expired, a cap on requests and a lost connection are tried again, each time with
 a new proof.
+
+The error a refused run ends with is titled `malyavi-refused`, which GitHub's API
+answers as the annotation's `title`. That covers a run Malyavi declined, one where
+Malyavi or GitHub's identity token could not be reached, and a workflow file whose
+`malyavi-org-id` or `malyavi-url` is missing or malformed: none of them says
+anything about the changes. A deployment that failed has no such title. Match on
+the title, never on the wording.
 
 **A request that starts a deployment is the exception.** When its connection
 drops, or Salesforce answers with an error of its own, the org may have started
@@ -225,7 +232,7 @@ jobs:
     permissions:
       contents: write   # the run commits what it read
       id-token: write   # the job proves to Malyavi which workflow it is
-    uses: malyavi/salesforce-deploy-action/.github/workflows/import.yml@v2.4.0
+    uses: malyavi/salesforce-deploy-action/.github/workflows/import.yml@v2.5.1
     with:
       org-id: 00Dxx0000001gERAAY
       malyavi-url: https://malyavi.example   # as Malyavi gives it for the org
@@ -475,15 +482,25 @@ copy. A change to one of them belongs in both.
 The published workflows name this action by its own release tag, so they always
 move together:
 
-1. Set the new version in `package.json` and in the `uses:` line of
-   `.github/workflows/deploy.yml` and `import.yml`; a test fails while they
-   differ. The tag does not exist yet, so neither can be run from the branch.
+1. Set the new version in `package.json`, in the `uses:` line of
+   `.github/workflows/deploy.yml` and `import.yml`, and in this file's two
+   examples that call them; a test fails while they differ. The tag does not
+   exist yet, so neither workflow can be run from the branch.
 2. Merge, then make sure **immutable releases** are on in the repository's
    settings, and turn them on if they are not: Malyavi trusts a tag to mean the
    code it was given for. The setting covers only releases published while it is
    on; v2.3.1 and earlier can still be changed.
-3. Publish a release with the new tag from `main`, and check that GitHub marks it
-   immutable.
+3. Publish the release from an up-to-date `main`, with the number `package.json`
+   has there, and check that GitHub marks it immutable:
+
+   ```bash
+   git switch main && git pull --ff-only
+   gh release create "v$(node -p 'require("./package.json").version')" --target "$(git rev-parse HEAD)" --generate-notes
+   ```
+
+   The command reads the number so that it cannot differ. Published on GitHub's
+   page instead, compare the two first: a release whose files name another version
+   calls that one, and cannot be corrected.
 4. Add the tag to the releases Malyavi accepts. Until then every run of it is
    refused.
 5. Move the `v2` tag, which callers with a credential follow.

@@ -352,6 +352,11 @@ describe('resolveMalyavi', () => {
     }
   });
 
+  it('takes the id for missing, not for unused, when only Malyavi\'s address is given', () => {
+    process.env.INPUT_MALYAVI_URL = MALYAVI_URL;
+    assert.throws(resolveMalyavi, {message: /`malyavi-org-id` input is required/, refusal: 'malyavi_org_id_invalid'});
+  });
+
   it('asks a run with a credential for no address', async () => {
     withJwt();
     process.env.INPUT_MALYAVI_URL = 'http://malyavi.test/';

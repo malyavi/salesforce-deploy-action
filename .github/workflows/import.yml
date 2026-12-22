@@ -87,7 +87,7 @@ jobs:
           persist-credentials: false
 
       - name: Import the org's customizations
-        uses: malyavi/salesforce-deploy-action/import@v2.4.0
+        uses: malyavi/salesforce-deploy-action/import@v2.5.1
         with:
           malyavi-org-id: ${{ inputs.org-id }}
           malyavi-url: ${{ inputs.malyavi-url }}

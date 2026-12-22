@@ -366,7 +366,7 @@ describe('a run Malyavi or Salesforce turns down', () => {
     const result = await run(THROUGH_MALYAVI, {refuse: {components: NOT_REGISTERED}});
     assert.equal(result.code, 1);
     assert.equal(result.outputs.outcome, 'failed');
-    assert.ok(result.printed.includes(`::error::${NOT_REGISTERED.message}\n`));
+    assert.ok(result.printed.includes(`::error title=malyavi-refused::${NOT_REGISTERED.message}\n`));
     assert.ok(result.summary.includes(NOT_REGISTERED.message));
     assert.doesNotMatch(result.summary, /started/);
     assert.equal(result.log.filter((entry) => entry.malyavi).length, 1);
@@ -400,7 +400,7 @@ describe('a run Malyavi or Salesforce turns down', () => {
       const result = await run({...THROUGH_MALYAVI, ...inputs}, scenario);
       assert.equal(result.code, 1);
       assert.match(result.summary, /Deployment refused after it started/);
-      for (const text of [result.summary, result.printed.match(/^::error::.*$/m)[0]]) {
+      for (const text of [result.summary, result.printed.match(/^::error title=malyavi-refused::.*$/m)[0]]) {
         assert.ok(text.includes(withdrawn.message));
         assert.ok(text.includes(`Deployment ${DEPLOY_ID} had already started`));
         assert.match(text, /could not be cancelled, so it may still finish: look at Deployment Status in Setup/);
@@ -476,6 +476,35 @@ describe('a run Malyavi or Salesforce turns down', () => {
       assert.deepEqual([...new Set(result.log.filter((entry) => entry.malyavi).map((entry) => entry.malyavi))], [MALYAVI_URL]);
       assert.equal(result.log.some((entry) => entry.salesforce), false);
       assert.deepEqual(tagWrites(result), []);
+    }
+  });
+
+  it('titles the error of every refusal, whatever it says, and of nothing else', async () => {
+    const errorsOf = ({printed}) => printed.split('\n').filter((line) => line.startsWith('::error'));
+    for (const [env, scenario] of [
+      [{}, {refuse: {start: {status: 403, error: 'event_not_allowed', message: 'Only a push may deploy.'}}}],
+      [{}, {refuse: {status: {status: 503, error: 'unavailable', message: 'Try later.'}}}],
+      [{}, {identityStatus: 500}],
+      [{ACTIONS_ID_TOKEN_REQUEST_URL: ''}, {}],
+      [{INPUT_MALYAVI_ORG_ID: ''}, {}],
+      [{INPUT_MALYAVI_ORG_ID: '00D'}, {}],
+      [{INPUT_MALYAVI_URL: ''}, {}]
+    ]) {
+      const errors = errorsOf(await run({...THROUGH_MALYAVI, ...env}, scenario));
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /^::error title=malyavi-refused::\S/);
+    }
+
+    for (const [env, scenario] of [
+      [THROUGH_MALYAVI, {result: 'failed'}],
+      [THROUGH_MALYAVI, {salesforce: {start: [503]}}],
+      [THROUGH_MALYAVI, {salesforce: {status: Array(5).fill(500)}}],
+      [WITH_KEY, {result: 'failed'}],
+      [{}, {}]
+    ]) {
+      const errors = errorsOf(await run(env, scenario));
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /^::error::\S/);
     }
   });
 
