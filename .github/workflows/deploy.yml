@@ -53,7 +53,7 @@ on:
         required: false
         default: '68.0'
       stage:
-        description: The stage of Malyavi the org is connected to, `production` or `staging`.
+        description: For Malyavi's own use. Leave it out.
         type: string
         required: false
         default: production

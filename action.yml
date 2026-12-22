@@ -44,9 +44,7 @@ inputs:
     required: false
     default: ''
   malyavi-stage:
-    description: >-
-      The stage of Malyavi the org is connected to, `production` or `staging`.
-      Only read with `malyavi-org-id`.
+    description: For Malyavi's own use. Leave it out.
     required: false
     default: production
   org-alias:

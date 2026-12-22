@@ -37,10 +37,46 @@ jobs:
       - name: Unit tests
         run: npm test
 
-      - name: Check that action.yml and the published workflow parse
+      - name: Check that the actions and the published workflows parse
         run: |
           pip install --quiet --disable-pip-version-check pyyaml
           python3 test/check-action-yaml.py
+
+  # The import writes what it read with the CLI's own library, called in a way
+  # only the CLI does, so a new version could change it unannounced. This holds
+  # the version the published workflow pins to what the import needs of it.
+  import:
+    name: Import test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+
+      - name: Run the import action without the identity permission
+        id: no-identity
+        uses: ./import
+        continue-on-error: true
+        with:
+          malyavi-org-id: 00Dxx0000001gERAAY
+
+      - name: Check that it refused before doing anything
+        env:
+          OUTCOME: ${{ steps.no-identity.outcome }}
+        run: |
+          [ "$OUTCOME" = "failure" ] || { echo "::error::An import without an identity token must fail; it reported '$OUTCOME'."; exit 1; }
+          if command -v sf; then echo "::error::It installed the CLI before it refused."; exit 1; fi
+
+      - name: Install the CLI the published workflow pins
+        run: |
+          version=$(sed -n 's/^ *sf-cli-version: //p' .github/workflows/import.yml)
+          npm install --global --no-fund --no-audit "@salesforce/cli@$version"
+
+      - name: Write made-up retrieves with it
+        run: node test/convert-smoke.mjs
 
   smoke:
     name: Smoke test

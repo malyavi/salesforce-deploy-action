@@ -341,7 +341,15 @@ describe('resolveMalyavi', () => {
     process.env.INPUT_MALYAVI_ORG_ID = ORG_ID;
     for (const stage of ['https://example.com', 'toString', 'Production']) {
       process.env.INPUT_MALYAVI_STAGE = stage;
-      assert.throws(resolveMalyavi, /production, staging/, stage);
+      assert.throws(resolveMalyavi, {message: `Unknown \`malyavi-stage\` "${stage}". The input is for Malyavi's own use: leave it out.`});
+    }
+  });
+
+  it('is production unless Malyavi\'s own staging is named', () => {
+    process.env.INPUT_MALYAVI_ORG_ID = ORG_ID;
+    for (const [given, stage] of [['', 'production'], ['production', 'production'], ['staging', 'staging']]) {
+      process.env.INPUT_MALYAVI_STAGE = given;
+      assert.equal(resolveMalyavi().stage, stage);
     }
   });
 

@@ -5,6 +5,7 @@ import {tmpdir}                                                                 
 import {delimiter, dirname, join, resolve}                                       from 'node:path';
 import {pathToFileURL}                                                           from 'node:url';
 import assert                                                                    from 'node:assert/strict';
+import {MALYAVI_STAGES}                                                          from '../lib/malyavi.mjs';
 import {ACCESS_TOKEN, DEPLOY_ID, ORG_ID, VALIDATION_ID}                          from './fixtures/org.mjs';
 
 /**
@@ -439,6 +440,14 @@ describe('a run Malyavi or Salesforce turns down', () => {
       assert.match(result.summary, /Deployment Status in Setup/);
       assert.deepEqual(tagWrites(result), []);
     }
+  });
+
+  it('goes to staging, with an identity token for it, when that is the stage named', async () => {
+    const {code, printed, log} = await run({...THROUGH_MALYAVI, INPUT_MALYAVI_STAGE: 'staging'});
+    assert.equal(code, 0, printed);
+    const {url, audience} = MALYAVI_STAGES.staging;
+    assert.deepEqual([...new Set(log.filter((entry) => entry.malyavi).map((entry) => entry.malyavi))], [new URL(url).host]);
+    assert.deepEqual([...new Set(log.filter((entry) => entry.identity).map((entry) => entry.identity))], [audience]);
   });
 
   it('refuses a job without the identity permission before it asks anybody', async () => {

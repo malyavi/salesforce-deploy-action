@@ -1,0 +1,104 @@
+import {appendFileSync}                     from 'node:fs';
+import {ACCESS_TOKEN, INSTANCE_URL, ORG_ID} from './org.mjs';
+
+/**
+ * Preloaded with `--import`: GitHub's identity token, Malyavi and the SOAP
+ * Metadata API on the other side of `fetch`, with every request logged and no
+ * wait longer than a moment.
+ *
+ * `FAKE_ORG` is JSON: `types`, each described type with its `children` and
+ * whether it is `inFolder`; `lists`, the rows of a type, or of `type/folder`;
+ * `files`, what a retrieve of a type holds, by path; `refuse`, a type to the
+ * reason its retrieve fails, and `unlisted` likewise for its listing;
+ * `malyavi`, a refusal of every ask; `stale`, how many proofs are refused first.
+ */
+const org = JSON.parse(process.env.FAKE_ORG || '{}');
+const soon = globalThis.setTimeout;
+globalThis.setTimeout = (fn, ms, ...args) => soon(fn, Math.min(ms ?? 0, 5), ...args);
+
+const log = (entry) => appendFileSync(process.env.FAKE_LOG, `${JSON.stringify(entry)}\n`);
+const json = (status, body) => new Response(JSON.stringify(body), {status});
+const soap = (body, status = 200) => new Response(
+  '<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" ' +
+  'xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
+  `<soapenv:Body>${body}</soapenv:Body></soapenv:Envelope>`, {status}
+);
+const fault = (code, text) => soap(
+  `<soapenv:Fault><faultcode>sf:${code}</faultcode><faultstring>${code}: ${text}</faultstring></soapenv:Fault>`, 500
+);
+const all = (xml, name) => [...xml.matchAll(new RegExp(`<m:${name}>([^<]*)</m:${name}>`, 'g'))].map(([, text]) => text);
+
+let proofs = 0;
+let stale = org.stale ?? 0;
+const retrieves = [];
+
+globalThis.fetch = async (address, {headers = {}, body = ''} = {}) => {
+  const url = String(address);
+  if (url.startsWith('https://identity.test/')) {
+    log({identity: new URL(url).searchParams.get('audience')});
+    return json(200, {value: 'an-identity-token'});
+  }
+  if (url.endsWith('/v1/deployments/requests')) {
+    const ask = JSON.parse(body);
+    log({ask, malyavi: new URL(url).host});
+    if (org.malyavi || ask.org_id !== ORG_ID) {
+      return json(403, org.malyavi ?? {error: 'repository_not_registered', message: 'Not registered.'});
+    }
+    proofs += 1;
+    return json(200, {
+      method: 'POST', url: `${INSTANCE_URL}/services/Soap/m/68.0`, instance_url: INSTANCE_URL,
+      access_token: ACCESS_TOKEN, proof: `proof-${proofs}`
+    });
+  }
+
+  const [, call] = body.match(/<soapenv:Body><m:(\w+)>/);
+  const [type] = all(body, 'type');
+  const [folder] = all(body, 'folder');
+  log({call, type, folder, url, authorization: headers.Authorization, token: all(body, 'sessionId')[0], proof: all(body, 'proof')[0]});
+  if (stale > 0) {
+    stale -= 1;
+    return fault('INVALID_SESSION_ID', 'Invalid Session ID found in SessionHeader');
+  }
+  return ANSWERS[call](body, type, folder);
+};
+
+const ANSWERS = {
+  describeMetadata: () => soap(`<describeMetadataResponse><result>${org.types.map(({name, children = [], inFolder}) =>
+    `<metadataObjects>${children.map((child) => `<childXmlNames>${child}</childXmlNames>`).join('')}` +
+    `<directoryName>x</directoryName><inFolder>${Boolean(inFolder)}</inFolder><xmlName>${name}</xmlName></metadataObjects>`
+  ).join('')}<organizationNamespace></organizationNamespace></result></describeMetadataResponse>`),
+
+  listMetadata(body, type, folder) {
+    if (org.unlisted?.[type]) {
+      return fault('INVALID_TYPE', org.unlisted[type]);
+    }
+    const rows = org.lists[folder ? `${type}/${folder}` : type] ?? [];
+    return soap(rows.length === 0 ? '<listMetadataResponse/>' : `<listMetadataResponse>${rows.map((row) => {
+      const {name, namespace = '', state} = typeof row === 'string' ? {name: row} : row;
+      return `<result><fullName>${name}</fullName>${state ? `<manageableState>${state}</manageableState>` : ''}` +
+        `<namespacePrefix>${namespace}</namespacePrefix><type>${type}</type></result>`;
+    }).join('')}</listMetadataResponse>`);
+  },
+
+  retrieve(body) {
+    retrieves.push({names: all(body, 'name'), readings: 0});
+    log({retrieves: all(body, 'name'), members: all(body, 'members')});
+    return soap(`<retrieveResponse><result><done>false</done><id>${retrieves.length - 1}</id><state>Queued</state></result></retrieveResponse>`);
+  },
+
+  checkRetrieveStatus(body) {
+    const retrieve = retrieves[Number(all(body, 'asyncProcessId')[0])];
+    retrieve.readings += 1;
+    if (retrieve.readings < 2) {
+      return soap('<checkRetrieveStatusResponse><result><done>false</done><status>Pending</status><success>false</success>' +
+        '<zipFile xsi:nil="true"/></result></checkRetrieveStatusResponse>');
+    }
+    const why = retrieve.names.map((name) => org.refuse?.[name]).find(Boolean);
+    const files = Object.assign({}, ...retrieve.names.map((name) => org.files?.[name]));
+    return soap(`<checkRetrieveStatusResponse><result><done>true</done>${why ? `<errorMessage>${why}</errorMessage>` : ''}` +
+      `<status>${why ? 'Failed' : 'Succeeded'}</status><success>${!why}</success>${why
+        ? '<zipFile xsi:nil="true"/>'
+        : `<zipFile>${Buffer.from(JSON.stringify(files)).toString('base64')}</zipFile>`
+      }</result></checkRetrieveStatusResponse>`);
+  }
+};

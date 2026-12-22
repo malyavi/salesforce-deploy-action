@@ -1,0 +1,96 @@
+name: Malyavi import
+
+# The workflow a repository connected to Malyavi calls to copy its org's
+# customizations into its metadata branch: custom objects and fields, flows,
+# Apex, layouts, pages, components, reports, permission sets and the rest, so
+# the repository starts from what the org is. Run again, it commits only what
+# changed in the org since.
+#
+#   on:
+#     workflow_dispatch:
+#   jobs:
+#     malyavi:
+#       permissions:
+#         contents: write
+#         id-token: write
+#       uses: malyavi/salesforce-deploy-action/.github/workflows/import.yml@<release>
+#       with:
+#         org-id: 00D...
+#
+# What is left out, on purpose: what a package owns, standard objects and
+# fields (their custom fields and other customizations are read), custom
+# metadata records, and the configuration of the org itself, which names
+# secrets or one org. `lib/import-scope.mjs` holds the list.
+#
+# **It is published because the caller's copy cannot be trusted**, as the deploy
+# workflow is and by the same three rules; see `deploy.yml`. They matter more
+# here. Listing and retrieving take the SOAP Metadata API, where every operation
+# has one address, so a proof for a read would do for a deployment too. Malyavi
+# signs it for jobs of this file alone.
+on:
+  workflow_call:
+    inputs:
+      org-id:
+        description: The 18-character id of the Salesforce org, which must have this repository registered with Malyavi.
+        type: string
+        required: true
+      source-dirs:
+        description: The package directories, comma- or newline-separated. What the repository does not hold yet goes to the first.
+        type: string
+        required: false
+        default: force-app
+      api-version:
+        description: The API version components are read in, and that of the project file written for a repository that has none.
+        type: string
+        required: false
+        default: '68.0'
+      stage:
+        description: For Malyavi's own use. Leave it out.
+        type: string
+        required: false
+        default: production
+
+permissions: { }
+
+# One import at a time. Named unlike anything a calling workflow is likely to
+# use: two groups of one name, one inside the other, wait for each other.
+concurrency:
+  group: malyavi-published-import-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # **This job can ask Malyavi for a signed request.** It runs none of the
+  # repository's code: the CLI's own library writes the files, and what is
+  # already there is only read.
+  import:
+    name: Import the org's customizations
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      # The run commits what it read to the branch.
+      contents: write
+      id-token: write
+    steps:
+      # Before the checkout, and with no cache: a cache is shared with jobs
+      # that run the repository's code.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+          package-manager-cache: false
+
+      # The branch as it is now, not as it was when the run was asked for: one
+      # that waited for another import has that one's commit to build on.
+      - name: Check out the branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+
+      - name: Import the org's customizations
+        uses: malyavi/salesforce-deploy-action/import@v2.4.0
+        with:
+          malyavi-org-id: ${{ inputs.org-id }}
+          malyavi-stage: ${{ inputs.stage }}
+          source-dirs: ${{ inputs.source-dirs }}
+          api-version: ${{ inputs.api-version }}
+          sf-cli-version: 2.162.7
