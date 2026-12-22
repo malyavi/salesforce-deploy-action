@@ -61,7 +61,7 @@ describe('the published workflow', () => {
   it('takes these inputs and no others, and writes none of them into a script', () => {
     const inputs = CODE.split(/^ {4}inputs:$/m)[1].split(/^\S/m)[0];
     assert.deepEqual([...inputs.matchAll(/^ {6}([\w-]+):$/gm)].map(([, name]) => name),
-      ['org-id', 'source-dirs', 'test-level', 'api-version', 'stage']);
+      ['org-id', 'malyavi-url', 'source-dirs', 'test-level', 'api-version']);
     const blocks = [...CODE.matchAll(/^( *)run: \|\n((?:\1 {2}.*\n|\s*\n)+)/gm)].map(([, , text]) => text);
     assert.equal(blocks.length, 1);
     assert.ok(blocks.every((text) => !text.includes('${{')));
@@ -69,7 +69,7 @@ describe('the published workflow', () => {
 
   it('deploys the commit that was pushed, for real, and lets no input say otherwise', () => {
     const fromInputs = Object.entries(GIVEN).filter(([, value]) => value.includes('inputs.')).map(([name]) => name);
-    assert.deepEqual(fromInputs.sort(), ['malyavi-org-id', 'malyavi-stage', 'source-dirs', 'test-level']);
+    assert.deepEqual(fromInputs.sort(), ['malyavi-org-id', 'malyavi-url', 'source-dirs', 'test-level']);
     for (const name of ['head-sha', 'base-sha', 'check-only', 'mode', 'anchor-tag', 'move-anchor', 'instance-url']) {
       assert.equal(name in GIVEN, false, name);
     }

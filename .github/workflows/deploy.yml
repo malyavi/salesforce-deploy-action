@@ -13,6 +13,7 @@ name: Malyavi deploy
 #       uses: malyavi/salesforce-deploy-action/.github/workflows/deploy.yml@<release>
 #       with:
 #         org-id: 00D...
+#         malyavi-url: https://...
 #
 # **It is published because the caller's copy cannot be trusted.** A proof
 # Malyavi signs does not cover what is sent with it, so what is sent has to be
@@ -24,9 +25,11 @@ name: Malyavi deploy
 #     proof, so it installs nothing the repository names and runs nothing the
 #     repository holds, package scripts included.
 #  2. **No input decides more than how much to deploy and test.** None of them
-#     reaches the commit, which is the one pushed, the address of the org or of
-#     Malyavi, or a command. Each is handed over as data, never written into a
-#     script.
+#     reaches the commit, which is the one pushed, the address of the org, or a
+#     command. Each is handed over as data, never written into a script.
+#     Malyavi's address is one of them, and safe to take: the identity token is
+#     made out to the address it is sent to, so one sent elsewhere is worth
+#     nothing at Malyavi.
 #  3. **Everything it runs is named exactly.** Other actions by commit, this
 #     repository's own by the release this file is part of, the CLI and its
 #     plugin by version.
@@ -35,6 +38,10 @@ on:
     inputs:
       org-id:
         description: The 18-character id of the Salesforce org, which must have this repository registered with Malyavi.
+        type: string
+        required: true
+      malyavi-url:
+        description: Malyavi's address, as the workflow file it writes for the org gives it.
         type: string
         required: true
       source-dirs:
@@ -52,11 +59,6 @@ on:
         type: string
         required: false
         default: '68.0'
-      stage:
-        description: The stage of Malyavi the org is connected to, `production` or `staging`.
-        type: string
-        required: false
-        default: production
 
 permissions: { }
 
@@ -134,7 +136,7 @@ jobs:
         uses: malyavi/salesforce-deploy-action@v2.4.0
         with:
           malyavi-org-id: ${{ inputs.org-id }}
-          malyavi-stage: ${{ inputs.stage }}
+          malyavi-url: ${{ inputs.malyavi-url }}
           source-dirs: ${{ inputs.source-dirs }}
           before-sha: ${{ github.event.before }}
           environment: ${{ github.ref_name }}

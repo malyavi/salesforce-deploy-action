@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Checks that action.yml is valid YAML and shaped like an action definition,
-and that the published workflow is one other repositories can call.
+"""Checks that both action definitions are valid YAML and shaped like one, and
+that the published workflows are ones other repositories can call.
 
-The unit tests read action.yml with regular expressions, which is enough to
+The unit tests read those files with regular expressions, which is enough to
 catch a missing input mapping but cannot notice that the file no longer parses —
 an unquoted `${{ ... }}` at the start of a value, or a colon inside an
 unquoted description, is invalid YAML that a regular expression reads happily.
@@ -13,36 +13,39 @@ import sys
 import yaml
 
 REQUIRED_TOP_LEVEL = ("name", "description", "runs")
-WORKFLOW = ".github/workflows/deploy.yml"
+ACTIONS = ("action.yml", "import/action.yml")
+# Each published workflow, and its one job.
+WORKFLOWS = {".github/workflows/deploy.yml": "deploy", ".github/workflows/import.yml": "import"}
 
 
-def workflow_problems() -> list:
-    """What would stop the published workflow being called, or loosen what its job may do."""
-    with open(WORKFLOW, encoding="utf-8") as handle:
+def workflow_problems(path: str, job_name: str) -> list:
+    """What would stop a published workflow being called, or loosen what its job may do."""
+    with open(path, encoding="utf-8") as handle:
         workflow = yaml.safe_load(handle)
 
     problems = []
     # YAML 1.1 reads the bare key `on` as the boolean true.
     if list(workflow.get(True) or {}) != ["workflow_call"]:
-        problems.append("%s must run by `workflow_call` alone." % WORKFLOW)
+        problems.append("%s must run by `workflow_call` alone." % path)
     if workflow.get("permissions") != {}:
-        problems.append("%s must give its jobs no permission by default." % WORKFLOW)
-    expected = {"deploy": {"contents": "write", "id-token": "write"}}
+        problems.append("%s must give its jobs no permission by default." % path)
+    expected = {job_name: {"contents": "write", "id-token": "write"}}
     granted = {name: job.get("permissions") for name, job in (workflow.get("jobs") or {}).items()}
     if granted != expected:
-        problems.append("%s grants %r; expected %r." % (WORKFLOW, granted, expected))
+        problems.append("%s grants %r; expected %r." % (path, granted, expected))
     return problems
 
 
-def main() -> int:
-    with open("action.yml", encoding="utf-8") as handle:
+def action_problems(path: str) -> list:
+    """What is wrong with an action definition."""
+    with open(path, encoding="utf-8") as handle:
         action = yaml.safe_load(handle)
 
     problems = []
 
     for key in REQUIRED_TOP_LEVEL:
         if not action.get(key):
-            problems.append("action.yml has no `%s`." % key)
+            problems.append("There is no `%s`." % key)
 
     runs = action.get("runs") or {}
     if runs.get("using") != "composite":
@@ -86,13 +89,21 @@ def main() -> int:
         if not isinstance(spec, dict) or not spec.get("value"):
             problems.append("The `%s` output has no `value`." % name)
 
-    problems.extend(workflow_problems())
+    return problems
+
+
+def main() -> int:
+    problems = []
+    for path in ACTIONS:
+        problems.extend("%s: %s" % (path, problem) for problem in action_problems(path))
+    for path, job_name in WORKFLOWS.items():
+        problems.extend(workflow_problems(path, job_name))
 
     for problem in problems:
         print("::error::%s" % problem)
     if problems:
         return 1
-    print("action.yml and the published workflow parse and are shaped as GitHub and their callers need.")
+    print("The actions and the published workflows parse and are shaped as GitHub and their callers need.")
     return 0
 
 

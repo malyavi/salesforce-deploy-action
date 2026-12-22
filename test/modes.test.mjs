@@ -5,7 +5,7 @@ import {tmpdir}                                                                 
 import {delimiter, dirname, join, resolve}                                       from 'node:path';
 import {pathToFileURL}                                                           from 'node:url';
 import assert                                                                    from 'node:assert/strict';
-import {ACCESS_TOKEN, DEPLOY_ID, ORG_ID, VALIDATION_ID}                          from './fixtures/org.mjs';
+import {ACCESS_TOKEN, DEPLOY_ID, MALYAVI_URL, ORG_ID, VALIDATION_ID}             from './fixtures/org.mjs';
 
 /**
  * The whole script, run once with a credential and once through Malyavi over
@@ -24,6 +24,7 @@ const WITH_KEY = {
 };
 const THROUGH_MALYAVI = {
   INPUT_MALYAVI_ORG_ID: ORG_ID,
+  INPUT_MALYAVI_URL: MALYAVI_URL,
   ACTIONS_ID_TOKEN_REQUEST_URL: 'https://identity.test/token?api-version=2',
   ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'request-token'
 };
@@ -279,8 +280,8 @@ describe('what a run through Malyavi sends', () => {
     assert.ok(proofs.length >= 6);
     assert.equal(new Set(proofs).size, proofs.length);
     const asks = result.log.filter((entry) => entry.malyavi);
-    assert.equal(result.log.filter((entry) => entry.identity === 'malyavi-deployments-production').length, asks.length);
-    assert.ok(asks.every((entry) => entry.malyavi === 'malyavi.com'));
+    assert.equal(result.log.filter((entry) => entry.identity === MALYAVI_URL).length, asks.length);
+    assert.ok(asks.every((entry) => entry.malyavi === MALYAVI_URL));
   });
 
   it('builds the package before it asks for the proof', async () => {
@@ -441,9 +442,46 @@ describe('a run Malyavi or Salesforce turns down', () => {
     }
   });
 
+  it('sends the token only to the address it is made out to, which is the one given', async () => {
+    const {code, printed, log} = await run(THROUGH_MALYAVI);
+    assert.equal(code, 0, printed);
+    assert.deepEqual([...new Set(log.filter((entry) => entry.malyavi).map((entry) => entry.malyavi))], [MALYAVI_URL]);
+    assert.deepEqual([...new Set(log.filter((entry) => entry.identity).map((entry) => entry.identity))], [MALYAVI_URL]);
+  });
+
+  it('asks for no token without a sound address for Malyavi', async () => {
+    for (const [url, message] of [['', /`malyavi-url` input is required/], ['http://malyavi.test', /must be an https address/]]) {
+      const result = await run({...THROUGH_MALYAVI, INPUT_MALYAVI_URL: url});
+      assert.equal(result.code, 1);
+      assert.match(result.printed, message);
+      assert.equal(result.log.some((entry) => entry.identity || entry.malyavi || entry.salesforce), false);
+    }
+  });
+
+  it('is worth nothing at Malyavi when the address names another place', async () => {
+    const result = await run({...THROUGH_MALYAVI, INPUT_MALYAVI_URL: 'https://elsewhere.test'});
+    assert.equal(result.code, 1);
+    assert.deepEqual([...new Set(result.log.filter((entry) => entry.identity).map((entry) => entry.identity))], ['https://elsewhere.test']);
+    assert.equal(result.log.some((entry) => entry.salesforce), false);
+  });
+
+  it('follows no redirect, and sends no package to an address that is not Salesforce\'s', async () => {
+    for (const [scenario, message] of [
+      [{redirect: 'https://elsewhere.test/v1/deployments/requests'}, /answered with a redirect \(307\)/],
+      [{orgUrl: 'https://elsewhere.test'}, /is not Salesforce's/]
+    ]) {
+      const result = await run(THROUGH_MALYAVI, scenario);
+      assert.equal(result.code, 1);
+      assert.match(result.summary, message);
+      assert.deepEqual([...new Set(result.log.filter((entry) => entry.malyavi).map((entry) => entry.malyavi))], [MALYAVI_URL]);
+      assert.equal(result.log.some((entry) => entry.salesforce), false);
+      assert.deepEqual(tagWrites(result), []);
+    }
+  });
+
   it('refuses a job without the identity permission before it asks anybody', async () => {
-    const {INPUT_MALYAVI_ORG_ID} = THROUGH_MALYAVI;
-    const result = await run({INPUT_MALYAVI_ORG_ID});
+    const {INPUT_MALYAVI_ORG_ID, INPUT_MALYAVI_URL} = THROUGH_MALYAVI;
+    const result = await run({INPUT_MALYAVI_ORG_ID, INPUT_MALYAVI_URL});
     assert.equal(result.code, 1);
     assert.match(result.summary, /id-token: write/);
     assert.equal(result.log.some((entry) => entry.malyavi || entry.salesforce), false);

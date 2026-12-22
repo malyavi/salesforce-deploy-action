@@ -1,0 +1,52 @@
+name: Salesforce org import
+description: >-
+  Copies the customizations of an org connected to Malyavi into the repository
+  as source, and commits what changed. For the workflow Malyavi publishes; see
+  the README.
+author: Malyavi
+
+inputs:
+  malyavi-org-id:
+    description: The 18-character id of an org connected to Malyavi.
+    required: true
+  malyavi-url:
+    description: Malyavi's address, as the workflow file it writes for the org gives it.
+    required: true
+  source-dirs:
+    description: >-
+      The package directories, comma- or newline-separated. A component the
+      repository holds is updated where it is; a new one goes to the first.
+    required: false
+    default: force-app
+  api-version:
+    description: >-
+      The API version components are read in, and that of the project file
+      written for a repository that has none.
+    required: false
+    default: '68.0'
+  sf-cli-version:
+    description: Salesforce CLI version to install.
+    required: false
+    default: latest
+  github-token:
+    description: Token the commit is pushed with. The job needs `contents` write.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Import the org's customizations
+      shell: bash
+      env:
+        INPUT_MALYAVI_ORG_ID: ${{ inputs.malyavi-org-id }}
+        INPUT_MALYAVI_URL: ${{ inputs.malyavi-url }}
+        INPUT_SOURCE_DIRS: ${{ inputs.source-dirs }}
+        INPUT_API_VERSION: ${{ inputs.api-version }}
+        INPUT_SF_CLI_VERSION: ${{ inputs.sf-cli-version }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        SF_DISABLE_TELEMETRY: 'true'
+        SF_DISABLE_AUTOUPDATE: 'true'
+        SF_SKIP_NEW_VERSION_CHECK: 'true'
+        SF_USE_GENERIC_UNIX_KEYCHAIN: 'true'
+      run: node "$GITHUB_ACTION_PATH/../scripts/import.mjs"

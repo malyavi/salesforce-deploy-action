@@ -314,6 +314,7 @@ describe('the pieces shared with the validation action', () => {
 
 describe('resolveMalyavi', () => {
   const ORG_ID = '00Dxx0000001gERAAY';
+  const MALYAVI_URL = 'https://malyavi.test/base';
 
   it('is not in use until an org is named', async () => {
     withJwt();
@@ -322,8 +323,9 @@ describe('resolveMalyavi', () => {
 
   it('needs no credential, and holds none', async () => {
     process.env.INPUT_MALYAVI_ORG_ID = ORG_ID;
+    process.env.INPUT_MALYAVI_URL = MALYAVI_URL;
     const config = await resolveConfig();
-    assert.deepEqual(config.malyavi, {orgId: ORG_ID, stage: 'production'});
+    assert.deepEqual(config.malyavi, {orgId: ORG_ID, url: MALYAVI_URL});
     assert.equal(config.jwtKey, undefined);
   });
 
@@ -333,16 +335,27 @@ describe('resolveMalyavi', () => {
     assert.throws(resolveMalyavi, /not both/);
   });
 
-  it('refuses an id that is not an org\'s, and a stage that is an address', () => {
+  it('refuses an id that is not an org\'s', () => {
+    process.env.INPUT_MALYAVI_URL = MALYAVI_URL;
     for (const id of ['00Dxx0000001gER', '001xx0000001gERAAY', `${ORG_ID}/..`]) {
       process.env.INPUT_MALYAVI_ORG_ID = id;
       assert.throws(resolveMalyavi, /18-character/, id);
     }
+  });
+
+  it('needs Malyavi\'s address, by name, and takes only a sound one', () => {
     process.env.INPUT_MALYAVI_ORG_ID = ORG_ID;
-    for (const stage of ['https://example.com', 'toString', 'Production']) {
-      process.env.INPUT_MALYAVI_STAGE = stage;
-      assert.throws(resolveMalyavi, /production, staging/, stage);
+    assert.throws(resolveMalyavi, /`malyavi-url` input is required/);
+    for (const url of ['http://malyavi.test', 'https://malyavi.test/', 'https://user@malyavi.test', 'malyavi.test']) {
+      process.env.INPUT_MALYAVI_URL = url;
+      assert.throws(resolveMalyavi, /`malyavi-url` input must be an https address/, url);
     }
+  });
+
+  it('asks a run with a credential for no address', async () => {
+    withJwt();
+    process.env.INPUT_MALYAVI_URL = 'http://malyavi.test/';
+    assert.equal((await resolveConfig()).malyavi, null);
   });
 
   it('is offered when no credential was given', () => {

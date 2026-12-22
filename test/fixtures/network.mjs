@@ -5,6 +5,7 @@ import {
   DEPLOY_ID,
   FLOWS,
   INSTANCE_URL,
+  MALYAVI_URL,
   ORG_ID,
   RESULTS,
   VALIDATION,
@@ -21,6 +22,8 @@ import {
  * record GitHub's tags hold; `promotionRefused`, whether the org turns the
  * quick deploy down; `refuse`, an operation to the refusal it gets, only when
  * asked `about` one deployment if the refusal names it;
+ * `redirect`, where Malyavi sends every ask on to; `orgUrl`, the org's address it
+ * answers when that is not the org's own;
  * `salesforce`, answers to give first, in order, to each operation — a status,
  * `lost`, or `nonce:<value>`.
  */
@@ -34,6 +37,7 @@ const firsts = structuredClone(scenario.salesforce ?? {});
 let proofs = 0;
 let readings = 0;
 let signedFor = '';
+let audience = '';
 
 const log = (entry) => appendFileSync(process.env.FAKE_LOG, `${JSON.stringify(entry)}\n`);
 const json = (status, body, headers = {}) => new Response(JSON.stringify(body), {status, headers});
@@ -44,7 +48,8 @@ globalThis.fetch = async (address, {method = 'GET', headers = {}, body} = {}) =>
     return github(url.replace(/.*\/repos\/[^/]+\/[^/]+/, ''), method, body);
   }
   if (url.startsWith('https://identity.test/')) {
-    log({identity: new URL(url).searchParams.get('audience')});
+    audience = new URL(url).searchParams.get('audience');
+    log({identity: audience});
     return json(200, {value: 'an-identity-token'});
   }
   if (url.endsWith('/v1/deployments/requests')) {
@@ -68,7 +73,13 @@ function github(path, method, body) {
 }
 
 function malyavi(url, headers, ask) {
-  log({malyavi: new URL(url).host, ask, authorization: headers.Authorization});
+  log({malyavi: url.replace('/v1/deployments/requests', ''), ask, authorization: headers.Authorization});
+  if (scenario.redirect) {
+    return new Response(null, {status: 307, headers: {Location: scenario.redirect}});
+  }
+  if (audience !== MALYAVI_URL) {
+    return json(401, {error: 'identity_token_refused', message: 'The token is made out to another address.'});
+  }
   const refusal = scenario.refuse?.[ask.operation];
   if (refusal && (!refusal.about || refusal.about === ask.deployment_id)) {
     return json(refusal.status, {error: refusal.error, message: refusal.message});
@@ -84,10 +95,11 @@ function malyavi(url, headers, ask) {
   }
   proofs += 1;
   signedFor = ask.operation;
+  const requests = scenario.orgUrl ? REQUESTS.replace(INSTANCE_URL, scenario.orgUrl) : REQUESTS;
   return json(200, {
     operation: ask.operation,
     method: METHODS[ask.operation],
-    url: ask.deployment_id ? `${REQUESTS}/${ask.deployment_id}` : REQUESTS,
+    url: ask.deployment_id ? `${requests}/${ask.deployment_id}` : requests,
     instance_url: INSTANCE_URL,
     access_token: ACCESS_TOKEN,
     proof: `proof-${proofs}`

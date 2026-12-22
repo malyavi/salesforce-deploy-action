@@ -8,6 +8,9 @@ export const ORG_ID = '00Dxx0000001gERAAY';
 export const DEPLOY_ID = '0Afxx00000abcdEAAQ';
 export const VALIDATION_ID = '0Afxx00000validAAA';
 export const INSTANCE_URL = 'https://example.my.salesforce.com';
+
+/** Where the stand-in for Malyavi answers: with a path, which is part of the audience too. */
+export const MALYAVI_URL = 'https://malyavi.test/base';
 export const ACCESS_TOKEN = '00Dxx!the.org.access.token';
 
 /** What the org holds: `OldClass` is still there, `GoneClass` is not. */

@@ -137,15 +137,16 @@ jobs:
     uses: malyavi/salesforce-deploy-action/.github/workflows/deploy.yml@v2.4.0
     with:
       org-id: 00Dxx0000001gERAAY
+      malyavi-url: https://malyavi.example   # as Malyavi gives it for the org
 ```
 
 | Input | Default | What it does |
 | --- | --- | --- |
 | `org-id` | — | The org's 18-character id. This repository must be registered with Malyavi for it. |
+| `malyavi-url` | — | Malyavi's address, `https` and with no trailing slash. The workflow file Malyavi writes when deployments are turned on holds the right one. |
 | `source-dirs` | `force-app` | The package directories. Give the validate workflow the same ones, or its validations cannot be promoted. |
 | `test-level` | `RunLocalTests` | The Apex tests a deployment runs. Production takes nothing below the default; a sandbox may take `NoTestRun`. |
 | `api-version` | `68.0` | Used only to write a project file for a repository that has none. |
-| `stage` | `production` | The stage of Malyavi the org is connected to: `production` or `staging`. |
 
 It deploys the commit that was pushed, as a delta from the anchor tag, and
 promotes the validation that
@@ -194,9 +195,13 @@ one: it is there for the published workflow.
 - **None of the repository's code runs in the job.** Not its package scripts, and
   not through the CLI, which is installed from an empty directory, where the
   repository's `.npmrc` does not apply.
-- **No input changes the commit, the org's address or a command.** Malyavi's
-  address is not an input either: it comes from a list in the code, so the
-  identity token cannot be sent somewhere else.
+- **No input changes the commit, the org's address or a command.**
+- **The identity token is good only where it is sent.** Malyavi's address is an
+  input, so an edit to the calling workflow can change it. The token is made out
+  to that same address, and Malyavi refuses one made out to any other. A redirect
+  is not followed.
+- **Nothing is sent to an address that is not Salesforce's.** The org's address
+  comes with each proof, and has to be `https` on a `my.salesforce.com` host.
 - **Commands the action runs do not see the job's tokens.**
 - **The package holds only the repository's files.** A symbolic link, a source
   directory or a `replaceWithFile` that leads outside the checkout stops the run,
@@ -204,6 +209,71 @@ one: it is there for the published workflow.
 - **The access token is masked, held in memory and left alone.** The run never
   logs out or revokes it: it is the org's own connection to Malyavi, which other
   work uses too.
+
+## Copying an org into its repository
+
+A repository can start from what its org already is. Call the published import
+workflow from one of your own, run by hand on the branch registered with Malyavi:
+
+```yaml
+name: Import
+on:
+  workflow_dispatch:
+
+jobs:
+  malyavi:
+    permissions:
+      contents: write   # the run commits what it read
+      id-token: write   # the job proves to Malyavi which workflow it is
+    uses: malyavi/salesforce-deploy-action/.github/workflows/import.yml@v2.4.0
+    with:
+      org-id: 00Dxx0000001gERAAY
+      malyavi-url: https://malyavi.example   # as Malyavi gives it for the org
+```
+
+| Input | Default | What it does |
+| --- | --- | --- |
+| `org-id` | — | The org's 18-character id. This repository must be registered with Malyavi for it. |
+| `malyavi-url` | — | Malyavi's address, `https` and with no trailing slash. The workflow file Malyavi writes when deployments are turned on holds the right one. |
+| `source-dirs` | `force-app` | The package directories. A component the repository holds is updated where it is; a new one goes to `main/default` in the first. |
+| `api-version` | `68.0` | The API version components are read in, and that of the project file written for a repository that has none. |
+
+It lists every metadata type, retrieves the org's own components one type at a
+time and commits them to the branch with `[skip ci]`, so the org is not deployed
+back into itself. Run again, it commits only what changed in the org since.
+Something deleted in the org stays in the repository. A large org takes a while:
+the job may run for three hours.
+
+**A type that cannot be read does not stop the rest**, and neither does a folder
+of reports, dashboards or email templates. The run's summary names it and why,
+beside the count of every type that was imported. Types that share a file, such as
+the kinds of sharing rule, are imported together or not at all, so a file in the
+repository is never replaced by part of one.
+
+The run fails when nothing could be read, when Malyavi declines, and when the
+branch was changed meanwhile, which running it again settles. When Malyavi cannot
+be reached, the run keeps asking for about five minutes before it gives up.
+
+**What it leaves out:**
+
+- What a package owns, and Salesforce's standard objects and fields. Custom fields
+  and other customizations on a standard object are read.
+- The configuration of the org itself: settings, profiles, certificates, connected
+  apps, named credentials and the like, which name secrets or one org.
+  [`lib/import-scope.mjs`](lib/import-scope.mjs) holds the list.
+- **Custom metadata records**, since orgs often keep keys and endpoints in them.
+  Their types are imported. To keep a record in the repository, retrieve it
+  yourself and commit it: `sf project retrieve start --metadata
+  CustomMetadata:My_Type.My_Record`.
+
+**Labels and Apex are imported, and can hold a secret too.** Look through them
+before sharing the repository.
+
+The rules of the deploy workflow hold here: name the release in full, a copy is
+refused, and none of the repository's code runs. They matter more, because the
+SOAP Metadata API has one address for everything it does. A proof for a read
+would do for a deployment, so Malyavi signs one for this workflow alone, and the
+code behind it sends four calls, none of which changes the org.
 
 ## A UI-only change skips the Apex tests
 
@@ -237,7 +307,7 @@ a credential passed together with `malyavi-org-id`.
 | `instance-url` | `https://login.salesforce.com` | `https://test.salesforce.com` for a sandbox. |
 | `auth-url` | — | An sfdx auth URL instead of the three above. |
 | `malyavi-org-id` | — | The 18-character id of an org connected to Malyavi, instead of a credential. For the published workflow; see above. |
-| `malyavi-stage` | `production` | The stage of Malyavi the org is connected to: `production` or `staging`. |
+| `malyavi-url` | — | Malyavi's address. Required with `malyavi-org-id`, and not used without it. |
 | `org-alias` | `deploy-target` | Alias for the duration of the run; also names the key file. |
 
 ### What to deploy
@@ -375,7 +445,8 @@ or once `wait-minutes` has passed, the run cancels the deployment and fails.
 
 ```bash
 npm test                           # unit suite, no dependencies
-python3 test/check-action-yaml.py  # action.yml and the published workflow parse
+python3 test/check-action-yaml.py  # the actions and the published workflows parse
+node test/convert-smoke.mjs        # the import's use of the CLI installed here
 test/fixtures/setup.sh /tmp/fix    # a three-branch repository to run against
 ```
 
@@ -390,17 +461,23 @@ over the same change, against a stand-in for the CLI and for the network that
 answer from one description of an org (`test/fixtures/org.mjs`), and holds the
 outputs, the summary and the anchor to be the same.
 
+`test/import.test.mjs` runs the whole import against a stand-in for Malyavi, the
+org and the CLI's library. The library itself is the CLI's own and may change
+with its version, so CI installs the version the import workflow pins and runs
+`test/convert-smoke.mjs` with it: change the pin and that is what says whether
+the import still works.
+
 `lib/` shares files with the validation action, each repository keeping its own
 copy. A change to one of them belongs in both.
 
 ## Releasing
 
-The published workflow names this action by its own release tag, so the two
-always move together:
+The published workflows name this action by its own release tag, so they always
+move together:
 
 1. Set the new version in `package.json` and in the `uses:` line of
-   `.github/workflows/deploy.yml`; a test fails while they differ. The tag does
-   not exist yet, so the workflow cannot be run from the branch.
+   `.github/workflows/deploy.yml` and `import.yml`; a test fails while they
+   differ. The tag does not exist yet, so neither can be run from the branch.
 2. Merge, then make sure **immutable releases** are on in the repository's
    settings, and turn them on if they are not: Malyavi trusts a tag to mean the
    code it was given for. The setting covers only releases published while it is
