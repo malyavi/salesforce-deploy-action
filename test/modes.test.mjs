@@ -367,6 +367,7 @@ describe('a run Malyavi or Salesforce turns down', () => {
     assert.equal(result.outputs.outcome, 'failed');
     assert.ok(result.printed.includes(`::error::${NOT_REGISTERED.message}\n`));
     assert.ok(result.summary.includes(NOT_REGISTERED.message));
+    assert.doesNotMatch(result.summary, /started/);
     assert.equal(result.log.filter((entry) => entry.malyavi).length, 1);
     assert.equal(cli(result).includes('project convert source'), false, 'Nothing is built for a run that is turned down.');
     assert.deepEqual(tagWrites(result), []);
@@ -382,7 +383,29 @@ describe('a run Malyavi or Salesforce turns down', () => {
     assert.equal(result.log.filter((entry) => entry.ask?.operation === 'status').length, 1);
     assert.equal(toOrg(result, 'PATCH').length, 1, 'The deployment nobody can follow is cancelled.');
     assert.ok(result.summary.includes(stopped.message));
+    assert.match(result.summary, /Its cancellation was requested, but it may have finished first/);
     assert.deepEqual(tagWrites(result), []);
+  });
+
+  it('says that the deployment had started, and which, when neither it nor its cancellation is signed for', async () => {
+    const withdrawn = {
+      about: DEPLOY_ID,
+      status: 403,
+      error: 'workflow_not_accepted',
+      message: 'Malyavi does not accept this release.'
+    };
+    const refuse = {status: withdrawn, cancel: withdrawn};
+    for (const [inputs, scenario] of [[{}, {refuse}], [PROMOTING, {refuse, record}]]) {
+      const result = await run({...THROUGH_MALYAVI, ...inputs}, scenario);
+      assert.equal(result.code, 1);
+      assert.match(result.summary, /Deployment refused after it started/);
+      for (const text of [result.summary, result.printed.match(/^::error::.*$/m)[0]]) {
+        assert.ok(text.includes(withdrawn.message));
+        assert.ok(text.includes(`Deployment ${DEPLOY_ID} had already started`));
+        assert.match(text, /could not be cancelled, so it may still finish: look at Deployment Status in Setup/);
+      }
+      assert.deepEqual(tagWrites(result), []);
+    }
   });
 
   it('keeps the deletions when the org could not be asked about them', async () => {

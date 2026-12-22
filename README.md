@@ -199,7 +199,8 @@ one: it is there for the published workflow.
   identity token cannot be sent somewhere else.
 - **Commands the action runs do not see the job's tokens.**
 - **The package holds only the repository's files.** A symbolic link, a source
-  directory or a `replaceWithFile` that leads outside the checkout stops the run.
+  directory or a `replaceWithFile` that leads outside the checkout stops the run,
+  and so does an `sfdx-project.json` that cannot be read.
 - **The access token is masked, held in memory and left alone.** The run never
   logs out or revokes it: it is the org's own connection to Malyavi, which other
   work uses too.
@@ -400,12 +401,15 @@ always move together:
 1. Set the new version in `package.json` and in the `uses:` line of
    `.github/workflows/deploy.yml`; a test fails while they differ. The tag does
    not exist yet, so the workflow cannot be run from the branch.
-2. Merge, then publish a release with that tag from `main`. **Keep immutable
-   releases on** in the repository's settings: Malyavi trusts a tag to mean the
-   code it was given for.
-3. Add the tag to the releases Malyavi accepts. Until then every run of it is
+2. Merge, then make sure **immutable releases** are on in the repository's
+   settings, and turn them on if they are not: Malyavi trusts a tag to mean the
+   code it was given for. The setting covers only releases published while it is
+   on; v2.3.1 and earlier can still be changed.
+3. Publish a release with the new tag from `main`, and check that GitHub marks it
+   immutable.
+4. Add the tag to the releases Malyavi accepts. Until then every run of it is
    refused.
-4. Move the `v2` tag, which callers with a credential follow.
+5. Move the `v2` tag, which callers with a credential follow.
 
 ### Withdrawing a release
 
@@ -413,7 +417,8 @@ A release with a fault in it is withdrawn at Malyavi, not here. Take its tag off
 the list of accepted releases and deploy that: from then on every request from a
 run of it is refused, the ones in progress included, and callers see the refusal
 as the reason their deployment failed. A deployment the org had already started
-carries on there without being followed, and its anchor does not move. Do it
+carries on there without being followed, and its anchor does not move; the
+failure names it and points at Deployment Status in Setup. Do it
 before publishing the fix if the fault could expose a token. Then release the
 fix under a new version and have callers change the tag they name. An immutable
 release cannot be edited, and a deleted one's tag cannot be used again, so do

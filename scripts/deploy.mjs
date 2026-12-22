@@ -376,7 +376,7 @@ try {
 } catch (thrown) {
   error(failureMessage(thrown));
   if (thrown instanceof MalyaviRefusal) {
-    await summary(summaryRefused(config, thrown.message));
+    await summary(summaryRefused(config, thrown));
   }
   await setOutput('outcome', 'failed');
   process.exitCode = 1;

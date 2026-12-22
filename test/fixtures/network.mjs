@@ -19,7 +19,8 @@ import {
  * `FAKE_SCENARIO` is JSON: `result`, what the deployment ends as; `runs`, how
  * many readings come before the end, -1 for never; `record`, the validation
  * record GitHub's tags hold; `promotionRefused`, whether the org turns the
- * quick deploy down; `refuse`, an operation to the refusal it gets;
+ * quick deploy down; `refuse`, an operation to the refusal it gets, only when
+ * asked `about` one deployment if the refusal names it;
  * `salesforce`, answers to give first, in order, to each operation — a status,
  * `lost`, or `nonce:<value>`.
  */
@@ -69,7 +70,7 @@ function github(path, method, body) {
 function malyavi(url, headers, ask) {
   log({malyavi: new URL(url).host, ask, authorization: headers.Authorization});
   const refusal = scenario.refuse?.[ask.operation];
-  if (refusal) {
+  if (refusal && (!refusal.about || refusal.about === ask.deployment_id)) {
     return json(refusal.status, {error: refusal.error, message: refusal.message});
   }
   if (ask.org_id !== ORG_ID) {
