@@ -116,6 +116,95 @@ check-only run never promotes, because a quick deploy is a real deployment, and
 The validation side needs `record-validation: true` on the validation action and
 `contents: write` in its workflow; the two default to the same tag prefix.
 
+## Without an org login: deploying through Malyavi
+
+An org connected to Malyavi can be deployed to with nothing stored in the
+repository: no key, no connected app, no secret. Call the published workflow
+from one of your own, on pushes to the branch registered with Malyavi:
+
+```yaml
+name: Deploy
+on:
+  push:
+    branches: [main]
+    paths: ['force-app/**']
+
+jobs:
+  malyavi:
+    permissions:
+      contents: write   # a successful deployment moves the anchor tag
+      id-token: write   # the job proves to Malyavi which workflow it is
+    uses: malyavi/salesforce-deploy-action/.github/workflows/deploy.yml@v2.4.0
+    with:
+      org-id: 00Dxx0000001gERAAY
+```
+
+| Input | Default | What it does |
+| --- | --- | --- |
+| `org-id` | — | The org's 18-character id. This repository must be registered with Malyavi for it. |
+| `source-dirs` | `force-app` | The package directories. Give the validate workflow the same ones, or its validations cannot be promoted. |
+| `test-level` | `RunLocalTests` | The Apex tests a deployment runs. Production takes nothing below the default; a sandbox may take `NoTestRun`. |
+| `api-version` | `68.0` | Used only to write a project file for a repository that has none. |
+| `stage` | `production` | The stage of Malyavi the org is connected to: `production` or `staging`. |
+
+It deploys the commit that was pushed, as a delta from the anchor tag, and
+promotes the validation that
+[salesforce-validation-action](https://github.com/malyavi/salesforce-validation-action)'s
+published workflow recorded for the pull request, when it covers exactly this
+delta. The check is named after both jobs, as in `malyavi / Deploy to the org`.
+
+- **Name the release in full.** Malyavi signs for the releases it accepts, by
+  their exact tag: `@v2`, a branch or a commit is refused.
+- **A copy of the workflow is refused**, edited or not, and so is any event but a
+  push to the registered branch.
+- **One deployment at a time.** A push during a deployment waits for it, and never
+  cuts it short. When several are waiting, GitHub keeps the newest and cancels the
+  others; its delta starts from the anchor, so it carries their changes too.
+
+### How it reaches the org
+
+With `malyavi-org-id` in place of a credential, which is what the workflow
+passes, the action builds the package with the CLI and makes every call to the
+org itself. For each one it shows Malyavi the identity token GitHub signs for
+the job, and is answered an access token and a proof
+([DPoP](https://www.rfc-editor.org/rfc/rfc9449)) good for one request within a
+few minutes. The package goes from the runner to Salesforce; Malyavi never sees
+it. What is decided around those calls — the delta, the pruning, the flows, the
+test level, the validation to promote, the anchor — is the same code in both
+modes.
+
+A refusal by Malyavi is the run's failure, in Malyavi's own words. A proof that
+expired, a cap on requests and a lost connection are tried again, each time with
+a new proof.
+
+**A request that starts a deployment is the exception.** When its connection
+drops, or Salesforce answers with an error of its own, the org may have started
+the deployment all the same, and only the answer names it. So it is not sent
+again, and a quick deploy that ends that way is not replaced by a full
+deployment: one push never deploys twice. The run fails, leaves the anchor where
+it was and says to look at Deployment Status in Setup. Once nothing is running
+there, run the job again; it deploys the same delta, whether or not the first
+one arrived.
+
+The input also works in a workflow of your own, but Malyavi does not sign for
+one: it is there for the published workflow.
+
+### What keeps the token safe
+
+- **None of the repository's code runs in the job.** Not its package scripts, and
+  not through the CLI, which is installed from an empty directory, where the
+  repository's `.npmrc` does not apply.
+- **No input changes the commit, the org's address or a command.** Malyavi's
+  address is not an input either: it comes from a list in the code, so the
+  identity token cannot be sent somewhere else.
+- **Commands the action runs do not see the job's tokens.**
+- **The package holds only the repository's files.** A symbolic link, a source
+  directory or a `replaceWithFile` that leads outside the checkout stops the run,
+  and so does an `sfdx-project.json` that cannot be read.
+- **The access token is masked, held in memory and left alone.** The run never
+  logs out or revokes it: it is the org's own connection to Malyavi, which other
+  work uses too.
+
 ## A UI-only change skips the Apex tests
 
 When every component in the delta — added, modified or deleted — is a
@@ -136,8 +225,9 @@ validation that skipped tests for a delta this deployment would test is not.
 
 ### The credential
 
-Either the JWT bearer flow or an sfdx auth URL. An incomplete one is refused by
-name, before anything is installed.
+The JWT bearer flow, an sfdx auth URL, or an org connected to Malyavi. An
+incomplete credential is refused by name, before anything is installed, and so is
+a credential passed together with `malyavi-org-id`.
 
 | Input | Default | What it does |
 | --- | --- | --- |
@@ -146,6 +236,8 @@ name, before anything is installed.
 | `client-id` | — | Consumer key of the connected app. |
 | `instance-url` | `https://login.salesforce.com` | `https://test.salesforce.com` for a sandbox. |
 | `auth-url` | — | An sfdx auth URL instead of the three above. |
+| `malyavi-org-id` | — | The 18-character id of an org connected to Malyavi, instead of a credential. For the published workflow; see above. |
+| `malyavi-stage` | `production` | The stage of Malyavi the org is connected to: `production` or `staging`. |
 | `org-alias` | `deploy-target` | Alias for the duration of the run; also names the key file. |
 
 ### What to deploy
@@ -180,7 +272,7 @@ name, before anything is installed.
 | `environment` | the branch | Names the anchor tag and appears in the summaries. |
 | `install-toolchain` | `true` | Off for a repository that pins the CLI itself. |
 | `sf-cli-version`, `sgd-version` | `latest` | Versions to install. |
-| `logout` | `true` | Revoke the session and delete the key when the run ends. |
+| `logout` | `true` | Revoke the session and delete the key when the run ends. Nothing to do with `malyavi-org-id`, where there is no session of the run's own. |
 | `label` | `Deployment` | How the run names itself. |
 | `working-directory` | `.` | Directory holding the project. |
 | `github-token` | `github.token` | Reads the history and moves the tag. |
@@ -276,17 +368,58 @@ or once `wait-minutes` has passed, the run cancels the deployment and fails.
 - **`fetch-depth: 0`** on the checkout; the delta reads history.
 - **`contents: write`** to move the anchor tag.
 - **Node 20 or newer**, which every GitHub-hosted runner has.
+- A connected app with the JWT flow enabled, an sfdx auth URL, or an org
+  connected to Malyavi.
 
 ## Development
 
 ```bash
 npm test                           # unit suite, no dependencies
-python3 test/check-action-yaml.py  # action.yml parses and maps every input
+python3 test/check-action-yaml.py  # action.yml and the published workflow parse
 test/fixtures/setup.sh /tmp/fix    # a three-branch repository to run against
 ```
 
-The smoke job runs the action four times against that fixture — no credential,
-an empty delta, a real delta with `quick-deploy` on and nothing recorded, and a
-check-only run — and asserts that the last one left the anchor alone. No org
-and no tag is involved; what happens inside a deployment is Salesforce's own
-behaviour.
+The smoke job runs the action five times against that fixture — no credential,
+through Malyavi without the identity permission, an empty delta, a real delta
+with `quick-deploy` on and nothing recorded, and a check-only run — and asserts
+that the last one left the anchor alone. No org and no tag is involved; what
+happens inside a deployment is Salesforce's own behaviour.
+
+`test/modes.test.mjs` runs the whole script with a credential and through Malyavi
+over the same change, against a stand-in for the CLI and for the network that
+answer from one description of an org (`test/fixtures/org.mjs`), and holds the
+outputs, the summary and the anchor to be the same.
+
+`lib/` shares files with the validation action, each repository keeping its own
+copy. A change to one of them belongs in both.
+
+## Releasing
+
+The published workflow names this action by its own release tag, so the two
+always move together:
+
+1. Set the new version in `package.json` and in the `uses:` line of
+   `.github/workflows/deploy.yml`; a test fails while they differ. The tag does
+   not exist yet, so the workflow cannot be run from the branch.
+2. Merge, then make sure **immutable releases** are on in the repository's
+   settings, and turn them on if they are not: Malyavi trusts a tag to mean the
+   code it was given for. The setting covers only releases published while it is
+   on; v2.3.1 and earlier can still be changed.
+3. Publish a release with the new tag from `main`, and check that GitHub marks it
+   immutable.
+4. Add the tag to the releases Malyavi accepts. Until then every run of it is
+   refused.
+5. Move the `v2` tag, which callers with a credential follow.
+
+### Withdrawing a release
+
+A release with a fault in it is withdrawn at Malyavi, not here. Take its tag off
+the list of accepted releases and deploy that: from then on every request from a
+run of it is refused, the ones in progress included, and callers see the refusal
+as the reason their deployment failed. A deployment the org had already started
+carries on there without being followed, and its anchor does not move; the
+failure names it and points at Deployment Status in Setup. Do it
+before publishing the fix if the fault could expose a token. Then release the
+fix under a new version and have callers change the tag they name. An immutable
+release cannot be edited, and a deleted one's tag cannot be used again, so do
+not try to repair it in place; mark it as withdrawn in its notes.
