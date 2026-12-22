@@ -1,6 +1,6 @@
 {
   "name": "salesforce-deploy-action",
-  "version": "2.4.0",
+  "version": "2.5.1",
   "private": true,
   "description": "GitHub Action deploying changed Salesforce metadata to an org",
   "type": "module",

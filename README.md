@@ -134,7 +134,7 @@ jobs:
     permissions:
       contents: write   # a successful deployment moves the anchor tag
       id-token: write   # the job proves to Malyavi which workflow it is
-    uses: malyavi/salesforce-deploy-action/.github/workflows/deploy.yml@v2.4.0
+    uses: malyavi/salesforce-deploy-action/.github/workflows/deploy.yml@v2.5.1
     with:
       org-id: 00Dxx0000001gERAAY
       malyavi-url: https://malyavi.example   # as Malyavi gives it for the org
@@ -225,7 +225,7 @@ jobs:
     permissions:
       contents: write   # the run commits what it read
       id-token: write   # the job proves to Malyavi which workflow it is
-    uses: malyavi/salesforce-deploy-action/.github/workflows/import.yml@v2.4.0
+    uses: malyavi/salesforce-deploy-action/.github/workflows/import.yml@v2.5.1
     with:
       org-id: 00Dxx0000001gERAAY
       malyavi-url: https://malyavi.example   # as Malyavi gives it for the org
