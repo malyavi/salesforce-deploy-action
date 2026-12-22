@@ -4,9 +4,9 @@ import {readFileSync} from 'node:fs';
 import assert         from 'node:assert/strict';
 
 /**
- * Where Malyavi is belongs to the workflow file it writes for an org. This
- * repository is public and its releases cannot be changed, so an address or a
- * stage named in it would be there for good.
+ * What callers read and copy. Where Malyavi is belongs to the workflow file it
+ * writes for an org: this repository is public and its releases cannot be
+ * changed, so an address or a stage named in it would be there for good.
  */
 
 const FILES = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {encoding: 'utf8'})
@@ -33,6 +33,12 @@ describe('what this repository says of Malyavi', () => {
       const named = path.endsWith('.mjs') ? STAGE : new RegExp(`${STAGE.source}|\\bstaging\\b`, 'i');
       assert.equal(readFileSync(path, 'utf8').match(named)?.[0], undefined, path);
     }
+  });
+
+  it('gives examples that call the workflows of this version', () => {
+    const {version} = JSON.parse(readFileSync('package.json', 'utf8'));
+    const calls = [...readFileSync('README.md', 'utf8').matchAll(/uses: malyavi\/salesforce-deploy-action\/\.github\/workflows\/(\S+)/g)];
+    assert.deepEqual(calls.map(([, call]) => call), [`deploy.yml@v${version}`, `import.yml@v${version}`]);
   });
 
   it('requires the address of a caller of either workflow', () => {

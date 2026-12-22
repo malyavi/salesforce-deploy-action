@@ -475,15 +475,25 @@ copy. A change to one of them belongs in both.
 The published workflows name this action by its own release tag, so they always
 move together:
 
-1. Set the new version in `package.json` and in the `uses:` line of
-   `.github/workflows/deploy.yml` and `import.yml`; a test fails while they
-   differ. The tag does not exist yet, so neither can be run from the branch.
+1. Set the new version in `package.json`, in the `uses:` line of
+   `.github/workflows/deploy.yml` and `import.yml`, and in this file's two
+   examples that call them; a test fails while they differ. The tag does not
+   exist yet, so neither workflow can be run from the branch.
 2. Merge, then make sure **immutable releases** are on in the repository's
    settings, and turn them on if they are not: Malyavi trusts a tag to mean the
    code it was given for. The setting covers only releases published while it is
    on; v2.3.1 and earlier can still be changed.
-3. Publish a release with the new tag from `main`, and check that GitHub marks it
-   immutable.
+3. Publish the release from an up-to-date `main`, with the number `package.json`
+   has there, and check that GitHub marks it immutable:
+
+   ```bash
+   git switch main && git pull --ff-only
+   gh release create "v$(node -p 'require("./package.json").version')" --target "$(git rev-parse HEAD)" --generate-notes
+   ```
+
+   The command reads the number so that it cannot differ. Published on GitHub's
+   page instead, compare the two first: a release whose files name another version
+   calls that one, and cannot be corrected.
 4. Add the tag to the releases Malyavi accepts. Until then every run of it is
    refused.
 5. Move the `v2` tag, which callers with a credential follow.
