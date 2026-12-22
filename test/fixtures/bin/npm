@@ -1,0 +1,6 @@
+#!/usr/bin/env node
+// An npm that installs nothing, and logs what it was asked for and from where.
+
+import fs from 'node:fs';
+
+fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({npm: process.argv.slice(2), from: fs.readdirSync('.')}) + '\n');

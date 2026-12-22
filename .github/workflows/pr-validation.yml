@@ -37,7 +37,7 @@ jobs:
       - name: Unit tests
         run: npm test
 
-      - name: Check that action.yml parses
+      - name: Check that action.yml and the published workflow parse
         run: |
           pip install --quiet --disable-pip-version-check pyyaml
           python3 test/check-action-yaml.py
@@ -71,6 +71,31 @@ jobs:
           fail() { echo "::error::$1"; exit 1; }
           [ "${{ steps.no-credential.outcome }}" = "failure" ] || fail "A run with no credential must fail; it reported '${{ steps.no-credential.outcome }}'."
           [ "${{ steps.no-credential.outputs.outcome }}" = "failed" ] || fail "The outcome output should be 'failed', got '${{ steps.no-credential.outputs.outcome }}'."
+
+      # Through Malyavi, from a job that has no identity token to show it: the
+      # refusal is this action's own and comes before anything is asked, so it
+      # is also what shows that the inputs reach the script.
+      - name: Go through Malyavi without the identity permission
+        id: no-identity
+        uses: ./
+        continue-on-error: true
+        with:
+          working-directory: ${{ runner.temp }}/fixture
+          malyavi-org-id: 00Dxx0000001gERAAY
+          mode: full
+          install-toolchain: 'false'
+          move-anchor: 'false'
+
+      - name: Check that it refused
+        env:
+          OUTCOME: ${{ steps.no-identity.outcome }}
+          REPORTED: ${{ steps.no-identity.outputs.outcome }}
+          DEPLOY_ID: ${{ steps.no-identity.outputs.deploy-id }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [ "$OUTCOME" = "failure" ] || fail "A run without an identity token must fail; it reported '$OUTCOME'."
+          [ "$REPORTED" = "failed" ] || fail "The outcome output should be 'failed', got '$REPORTED'."
+          [ -z "$DEPLOY_ID" ] || fail "Nothing was deployed, so deploy-id must be empty; it was '$DEPLOY_ID'."
 
       # The empty-delta path: a push carrying no metadata, which must finish
       # green without ever authenticating. This call installs the toolchain, so

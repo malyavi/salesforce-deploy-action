@@ -1,22 +1,28 @@
-import {anchorTag, recordDeployed}                                                       from '../lib/anchor.mjs';
-import {resolveConfig}                                                                   from '../lib/config.mjs';
-import {error, group, setOutput, summary}                                                from '../lib/core.mjs';
-import {buildDelta, isEmpty, resolveScope}                                               from '../lib/delta.mjs';
-import {pruneDestructive, renderPruned}                                                  from '../lib/destructive.mjs';
-import {renderFlowDeletions, stageFlowDeletions}                                         from '../lib/flows.mjs';
-import {failureMessage}                                                                  from '../lib/inputs.mjs';
-import {findValidation, startedDeployment, verifyValidation}                             from '../lib/quick-deploy.mjs';
+import {mkdtemp}                                 from 'node:fs/promises';
+import {tmpdir}                                  from 'node:os';
+import {join}                                    from 'node:path';
+import {anchorTag, recordDeployed}               from '../lib/anchor.mjs';
+import {resolveConfig}                           from '../lib/config.mjs';
+import {connectionFor}                           from '../lib/connection.mjs';
+import {requireContained}                        from '../lib/contained.mjs';
+import {error, group, setOutput, summary}        from '../lib/core.mjs';
+import {buildDelta, isEmpty, resolveScope}       from '../lib/delta.mjs';
+import {pruneDestructive, renderPruned}          from '../lib/destructive.mjs';
+import {renderFlowDeletions, stageFlowDeletions} from '../lib/flows.mjs';
+import {failureMessage}                          from '../lib/inputs.mjs';
+import {MalyaviRefusal}                          from '../lib/malyavi.mjs';
+import {findValidation}                          from '../lib/quick-deploy.mjs';
 import {
   summaryAfresh,
   summaryDelta,
   summaryFailed,
   summaryFull,
   summaryNothing,
+  summaryRefused,
   summarySucceeded
-}                                                                                        from '../lib/report.mjs';
-import {authenticate, clearActiveDeployment, deploy, registerActiveDeployment, teardown} from '../lib/salesforce.mjs';
-import {resolveTestLevel}                                                                from '../lib/test-level.mjs';
-import {installToolchain}                                                                from '../lib/toolchain.mjs';
+}                                                from '../lib/report.mjs';
+import {resolveTestLevel}                        from '../lib/test-level.mjs';
+import {installToolchain}                        from '../lib/toolchain.mjs';
 
 /**
  * Deploys metadata to an org — what changed since the last deployment, or the
@@ -37,10 +43,16 @@ import {installToolchain}                                                       
  * is reachable from one; see `lib/test-level.mjs`. The validation action
  * applies the same rule, so its record of such a change says `NoTestRun`,
  * and a deployment that resolves to the same level promotes it.
+ *
+ * How the org is reached — the CLI with a credential, or requests Malyavi
+ * signs — is `lib/connection.mjs`'s to know, and nothing here depends on it.
  */
 
 /** The resolved configuration, for the signal handlers and the failure handler. */
 let config = null;
+
+/** How this run reaches the org; see `lib/connection.mjs`. */
+let org = null;
 
 let shuttingDown = false;
 
@@ -56,7 +68,7 @@ async function handleSignal(signal) {
   }
   shuttingDown = true;
   console.log(`\nReceived ${signal}. Cancelling the deployment…`);
-  await teardown({orgAlias: config?.orgAlias, keyPath: config?.keyPath});
+  await org?.teardown();
   process.exit(1);
 }
 
@@ -71,15 +83,21 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
  */
 async function main() {
   config = await resolveConfig();
+  org = connectionFor(config);
   if (config.cwd !== '.') {
     process.chdir(config.cwd);
   }
 
   if (config.installToolchain) {
-    await group('Install the Salesforce CLI', () => installToolchain({
+    await group('Install the Salesforce CLI', async () => installToolchain({
       ...config,
-      needsDelta: config.mode === 'delta'
+      needsDelta: config.mode === 'delta',
+      installDir: config.malyavi ? await emptyDir() : undefined
     }));
+  }
+
+  if (config.malyavi) {
+    await requireContained(config);
   }
 
   if (config.mode === 'full') {
@@ -125,7 +143,7 @@ async function deployDelta() {
   // to find that out.
   const validation = await findCoveringValidation(delta, ran);
 
-  await group('Authenticate to the org', () => authenticate(config));
+  await group('Authenticate to the org', () => org.connect());
 
   if (validation && await promote(validation, delta, ran)) {
     return;
@@ -134,7 +152,7 @@ async function deployDelta() {
   if (config.pruneDestructive && !delta.destructive.isEmpty) {
     const pruned = await group(
       'Check the deletions against the org',
-      () => pruneDestructive(delta.destructive, config)
+      () => pruneDestructive(delta.destructive, {...config, list: org.listMembers})
     );
     delta.destructive = pruned.manifest;
     await summary(summaryDelta(config, delta) + renderPruned(pruned));
@@ -153,12 +171,15 @@ async function deployDelta() {
   // The same rewrite the validation action makes, so the package sent here is
   // the package a validation of this delta checked; see `lib/flows.mjs`.
   if (config.retireFlows && !delta.destructive.isEmpty) {
-    const staged = await group('Check the deleted flows against the org', () => stageFlowDeletions(delta, config));
+    const staged = await group(
+      'Check the deleted flows against the org',
+      () => stageFlowDeletions(delta, config, {versions: org.flowVersions})
+    );
     await summary(renderFlowDeletions(staged));
     await publishDelta(delta);
   }
 
-  await send(resolveScope(delta, config), delta.headSha, ran, testing.reason);
+  await send({...resolveScope(delta, config), delta}, delta.headSha, ran, testing.reason);
 }
 
 /**
@@ -210,7 +231,7 @@ async function promote({tag, record}, delta, ran) {
 
   const refused = await group(
     `Check validation ${deployId} in the org`,
-    () => verifyValidation(deployId, config.orgAlias)
+    () => org.verifyValidation(deployId)
   );
   if (refused) {
     console.log(`Not promoting ${deployId}: ${refused}.`);
@@ -219,34 +240,25 @@ async function promote({tag, record}, delta, ran) {
   }
 
   const scope = {label: `the delta, as validated by \`${tag}\``, promotedFrom: deployId};
-  const args = ['--job-id', deployId];
 
   let result;
   try {
-    result = await deploy(args, {
-      verb: 'quick',
-      orgAlias: config.orgAlias,
-      waitMinutes: config.waitMinutes,
-      intervalSeconds: config.pollInterval,
-      promotedFrom: deployId,
-      onJobId: (jobId) => registerActiveDeployment(jobId, config.orgAlias)
-    });
+    result = await org.promote(deployId);
   } catch (thrown) {
-    await clearActiveDeployment();
-    const output = thrown.output ?? thrown.message;
-    if (!startedDeployment(output, deployId)) {
-      const reason = `the org would not promote validation \`${deployId}\`; see the job log for its answer`;
-      console.log(`${reason}.`);
-      await summary(summaryAfresh(reason, ran.testLevel !== 'NoTestRun'));
-      return false;
+    if (thrown instanceof MalyaviRefusal) {
+      throw thrown;
     }
     await summary(summaryDelta(config, delta));
-    await summary(summaryFailed(config, scope, output));
+    await summary(summaryFailed(config, scope, thrown.output ?? thrown.message));
     await publishOutcome('failed', undefined, undefined, deployId);
     throw thrown;
   }
-
-  await clearActiveDeployment();
+  if (!result) {
+    const reason = `the org would not promote validation \`${deployId}\`; see the job log for its answer`;
+    console.log(`${reason}.`);
+    await summary(summaryAfresh(reason, ran.testLevel !== 'NoTestRun'));
+    return false;
+  }
 
   const anchor = await advanceAnchor(delta.headSha);
   await summary(summaryDelta(config, delta));
@@ -269,48 +281,47 @@ async function deployFull() {
   console.log(`Deploying all of ${config.sourceDir}/ — no delta.`);
   await summary(summaryFull(config, headSha));
 
-  await group('Authenticate to the org', () => authenticate(config));
+  await group('Authenticate to the org', () => org.connect());
   await send(resolveScope({}, config), headSha, config);
 }
 
 /**
  * Runs the deployment and reports it.
  *
- * @param {{ args: string[], label: string }} scope What to deploy
+ * @param {{ args: string[], label: string, delta?: object }} scope What to deploy
  * @param {string|undefined} headSha The commit being deployed
  * @param {object} ran The configuration with the test level this run uses
  * @param {string} [testNote] Why that level is not the one asked for, when it is not
  * @return {Promise<void>}
  */
 async function send(scope, headSha, ran, testNote = '') {
-  const args = [
-    ...scope.args,
-    '--test-level', ran.testLevel,
-    ...ran.tests.flatMap((name) => ['--tests', name])
-  ];
-
   let result;
   try {
-    result = await deploy(args, {
-      // `validate` is check-only: it runs the same tests and saves nothing.
-      verb: config.checkOnly ? 'validate' : 'start',
-      orgAlias: config.orgAlias,
-      waitMinutes: config.waitMinutes,
-      intervalSeconds: config.pollInterval,
-      onJobId: (jobId) => registerActiveDeployment(jobId, config.orgAlias)
-    });
+    result = await org.deploy(scope, ran);
   } catch (thrown) {
-    await clearActiveDeployment();
+    if (thrown instanceof MalyaviRefusal) {
+      throw thrown;
+    }
     await summary(summaryFailed(config, scope, thrown.output ?? thrown.message));
     await publishOutcome('failed');
     throw thrown;
   }
 
-  await clearActiveDeployment();
-
   const anchor = await advanceAnchor(headSha);
   await summary(summarySucceeded(ran, scope, anchor, testNote));
   await publishOutcome('passed', result.deployId, anchor);
+}
+
+/**
+ * A new directory with nothing in it, to install the toolchain from.
+ *
+ * npm and the CLI read configuration from the directory they run in, and an
+ * `.npmrc` in the repository could name the registry they install from.
+ *
+ * @return {Promise<string>} Its path
+ */
+function emptyDir() {
+  return mkdtemp(join(process.env.RUNNER_TEMP || tmpdir(), 'toolchain-'));
 }
 
 /**
@@ -364,10 +375,15 @@ try {
   await main();
 } catch (thrown) {
   error(failureMessage(thrown));
+  if (thrown instanceof MalyaviRefusal) {
+    await summary(summaryRefused(config, thrown.message));
+  }
   await setOutput('outcome', 'failed');
   process.exitCode = 1;
 } finally {
-  if (config?.logout) {
-    await teardown({orgAlias: config.orgAlias, keyPath: config.keyPath});
+  // Through Malyavi there is no session for `logout` to spare, and a
+  // deployment still running is cancelled whatever it says.
+  if (config?.logout || config?.malyavi) {
+    await org?.teardown();
   }
 }

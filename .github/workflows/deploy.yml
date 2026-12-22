@@ -1,0 +1,146 @@
+name: Malyavi deploy
+
+# The workflow a repository connected to Malyavi calls to deploy its metadata
+# branch to its org. A push to the branch, which is how a merged pull request
+# arrives, deploys what changed since the last deployment; one the validate
+# workflow already checked is promoted without running its tests again.
+#
+#   jobs:
+#     malyavi:
+#       permissions:
+#         contents: write
+#         id-token: write
+#       uses: malyavi/salesforce-deploy-action/.github/workflows/deploy.yml@<release>
+#       with:
+#         org-id: 00D...
+#
+# **It is published because the caller's copy cannot be trusted.** A proof
+# Malyavi signs does not cover what is sent with it, so what is sent has to be
+# decided by a file the calling repository cannot edit. Malyavi signs for jobs
+# of this file alone, at the releases it accepts, which GitHub's identity token
+# names. Three rules keep that worth something:
+#
+#  1. **It runs none of the repository's code.** Its one job can ask for a
+#     proof, so it installs nothing the repository names and runs nothing the
+#     repository holds, package scripts included.
+#  2. **No input decides more than how much to deploy and test.** None of them
+#     reaches the commit, which is the one pushed, the address of the org or of
+#     Malyavi, or a command. Each is handed over as data, never written into a
+#     script.
+#  3. **Everything it runs is named exactly.** Other actions by commit, this
+#     repository's own by the release this file is part of, the CLI and its
+#     plugin by version.
+on:
+  workflow_call:
+    inputs:
+      org-id:
+        description: The 18-character id of the Salesforce org, which must have this repository registered with Malyavi.
+        type: string
+        required: true
+      source-dirs:
+        description: The package directories, comma- or newline-separated. The same as the validate workflow is given.
+        type: string
+        required: false
+        default: force-app
+      test-level:
+        description: The Apex tests a deployment runs. Production takes nothing below `RunLocalTests`; a sandbox may take `NoTestRun`.
+        type: string
+        required: false
+        default: RunLocalTests
+      api-version:
+        description: The API version of the project file written for a repository that has none.
+        type: string
+        required: false
+        default: '68.0'
+      stage:
+        description: The stage of Malyavi the org is connected to, `production` or `staging`.
+        type: string
+        required: false
+        default: production
+
+permissions: { }
+
+# One deployment at a time, and never one cut short by the next. Named unlike
+# anything a calling workflow is likely to use: two groups of one name, one
+# inside the other, wait for each other.
+concurrency:
+  group: malyavi-published-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # **This job can ask Malyavi for a signed request.** It reads the source,
+  # builds a package from it and sends that.
+  #
+  # The org follows a change by this job's check on the merge commit, so its
+  # name is part of the contract.
+  deploy:
+    name: Deploy to the org
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      # The tag that records what the org has moves after each deployment.
+      contents: write
+      id-token: write
+    steps:
+      # Before the checkout, and with no cache: a cache is shared with jobs
+      # that run the repository's code.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+          package-manager-cache: false
+
+      - name: Check out the pushed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The Salesforce CLI refuses a directory without sfdx-project.json.
+      # Malyavi commits one when it sets a repository up; this covers one whose
+      # project file is missing, without touching a file that is there.
+      - name: Make sure this is a Salesforce DX project
+        env:
+          SOURCE_DIRS: ${{ inputs.source-dirs }}
+          API_VERSION: ${{ inputs.api-version }}
+        run: |
+          node - <<'PROJECT'
+          const fs = require('fs');
+          const dirs = process.env.SOURCE_DIRS.split(/[,\n]/).map((dir) => dir.trim()).filter(Boolean);
+          const project = {
+            packageDirectories: dirs.map((path, index) => ({path, default: index === 0})),
+            sfdcLoginUrl: 'https://login.salesforce.com',
+            sourceApiVersion: process.env.API_VERSION
+          };
+          try {
+            fs.writeFileSync('sfdx-project.json', JSON.stringify(project, null, 2) + '\n', {flag: 'wx'});
+            console.log('Wrote a minimal sfdx-project.json; commit one to the repository to keep it.');
+          } catch (thrown) {
+            if (thrown.code !== 'EEXIST') {
+              throw thrown;
+            }
+          }
+          PROJECT
+
+      # The delta starts from `ci/deployed/<branch>`, the tag the action moves
+      # after each deployment that succeeded. `before-sha` is for the first one,
+      # before there is a tag: the commit the branch pointed at before this push.
+      #
+      # `quick-deploy` promotes the pull request's validation, recorded as
+      # `ci/validated/<branch>/<tree>`, when it covers exactly this delta, and
+      # deploys afresh with the tests otherwise. `environment` names both tags,
+      # so it has to be what the validate workflow calls the same org: the
+      # branch.
+      - name: Deploy the changed metadata
+        uses: malyavi/salesforce-deploy-action@v2.4.0
+        with:
+          malyavi-org-id: ${{ inputs.org-id }}
+          malyavi-stage: ${{ inputs.stage }}
+          source-dirs: ${{ inputs.source-dirs }}
+          before-sha: ${{ github.event.before }}
+          environment: ${{ github.ref_name }}
+          quick-deploy: 'true'
+          test-level: ${{ inputs.test-level }}
+          wait-minutes: '120'
+          label: Malyavi deployment
+          sf-cli-version: 2.162.7
+          sgd-version: 6.45.1
