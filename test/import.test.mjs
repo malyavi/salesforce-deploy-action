@@ -236,6 +236,7 @@ describe('the tag deployments start from, after an import', () => {
   const tagged = () => pushed('for-each-ref', '--format=%(objectname)', `refs/tags/${TAG}`);
   const deployed = (sha = git('rev-parse', 'HEAD')) => execFileSync('git', ['-C', origin, 'update-ref', `refs/tags/${TAG}`, sha]);
   const writes = ({log}) => log.filter((entry) => entry.github);
+  const named = (summary) => [...summary.matchAll(/^- `(.+)`$/gm)].map(([, path]) => path);
 
   /** Commits a file as somebody working on the branch does. */
   const change = (path, text, message = 'change') => {
@@ -257,13 +258,19 @@ describe('the tag deployments start from, after an import', () => {
     assert.equal(pushed('rev-list', '--count', 'main'), '2');
     assert.equal(tagged(), tip());
     assert.match(summary, new RegExp(`\`${TAG}\` now points at \`${tip().slice(0, 7)}\``));
-    assert.doesNotMatch(summary, /counts as deployed too/);
+    assert.deepEqual(named(summary), []);
   });
 
-  it('is made there too when the repository held metadata before, and the summary says what that means', () => {
+  it('is made there too when the repository held metadata before, and the summary names what the org may not have', () => {
+    for (const name of ['C', 'D', 'E', 'F', 'G']) {
+      write(`force-app/main/default/classes/${name}.cls`, name);
+    }
+    change('force-app/main/default/classes/Failed.cls', 'its deployment failed');
     const {summary} = run();
     assert.equal(tagged(), tip());
-    assert.match(summary, /metadata the repository held before the import counts as deployed too/);
+    assert.match(summary, /which may not have them\. They now count as deployed/);
+    assert.deepEqual(named(summary), ['C', 'D', 'E', 'F', 'Failed'].map((name) => `force-app/main/default/classes/${name}.cls`));
+    assert.match(summary, /^- and 1 more$/m);
   });
 
   it('moves to the import\'s commit when it was up to date, so what was imported is not deployed', () => {
@@ -272,7 +279,7 @@ describe('the tag deployments start from, after an import', () => {
     assert.equal(status, 0, output);
     assert.equal(tagged(), tip());
     assert.equal(pushed('show', '--no-patch', '--format=%an', TAG), 'github-actions[bot]');
-    assert.doesNotMatch(summary, /counts as deployed too/);
+    assert.deepEqual(named(summary), []);
   });
 
   it('moves past commits that change no metadata', () => {
@@ -326,14 +333,14 @@ describe('the tag deployments start from, after an import', () => {
 
   it('stays when a merge brought an old version back, though no commit names the file', () => {
     const base = git('rev-parse', 'HEAD');
-    const live = change('force-app/main/default/classes/B.cls', 'live');
+    const live = change('force-app/main/default/classes/Live.cls', 'live');
     deployed();
     git('switch', '--quiet', '--create', 'side', base);
     git('commit', '--quiet', '--allow-empty', '-m', 'side');
     git('merge', '--quiet', '--strategy=ours', '-m', 'merge', 'main');
     git('switch', '--quiet', '--force-create', 'main');
     git('push', '--quiet', 'origin', 'main');
-    assert.match(run().summary, /^- `.*B\.cls`$/m);
+    assert.deepEqual(named(run().summary), ['force-app/main/default/classes/Live.cls']);
     assert.equal(tagged(), live);
   });
 
@@ -356,15 +363,72 @@ describe('the tag deployments start from, after an import', () => {
     assert.equal(pushed('rev-list', '--count', 'main'), '3');
   });
 
-  it('stays with nothing to commit when a change is waiting, one to an imported file included', () => {
+  it('stays with nothing to commit when a change is waiting', () => {
     run();
     const imported = tagged();
-    const files = {...ORG.files, ApexClass: {'classes/A.cls': 'new A', 'classes/B.cls': 'edited'}};
-    change('force-app/main/default/classes/B.cls', 'edited');
-    const {output, summary} = run({files});
+    change('force-app/main/default/classes/Waiting.cls', 'waiting');
+    const {output, summary} = run();
     assert.match(output, /Nothing to commit/);
-    assert.match(summary, /^- `.*B\.cls`$/m);
+    assert.deepEqual(named(summary), ['force-app/main/default/classes/Waiting.cls']);
     assert.equal(tagged(), imported);
+  });
+
+  it('moves past a change somebody made that the org has already', () => {
+    deployed();
+    change('force-app/main/default/classes/B.cls', 'B');
+    const {summary} = run();
+    assert.equal(tagged(), tip());
+    assert.deepEqual(named(summary), []);
+  });
+
+  it('moves past a change the import undid, which no deployment would carry, and names it', () => {
+    const before = git('rev-parse', 'HEAD');
+    deployed();
+    change('force-app/moved/classes/A.cls', 'its deployment failed');
+    const {summary} = run();
+    assert.equal(tagged(), tip());
+    assert.match(summary, new RegExp(`changed on the branch since \`${before.slice(0, 7)}\`.*make that change again`));
+    assert.deepEqual(named(summary), ['force-app/moved/classes/A.cls']);
+  });
+
+  it('stays when what is waiting is an import from another org', () => {
+    const before = git('rev-parse', 'HEAD');
+    deployed();
+    run({files: {...ORG.files, ApexClass: {'classes/Sandbox.cls': 'only there'}}}, {GITHUB_REF: 'refs/heads/sandbox'});
+    git('push', '--quiet', 'origin', 'HEAD:main');
+    const {status, output, summary} = run();
+    assert.equal(status, 0, output);
+    assert.equal(tagged(), before);
+    assert.deepEqual(named(summary), ['force-app/main/default/classes/Sandbox.cls']);
+  });
+
+  it('moves past a file removed from a bundle because the org\'s is without it', () => {
+    change('force-app/main/default/lwc/panel/gone.js', 'gone from the org');
+    deployed();
+    run({files: {...ORG.files, ApexClass: {'lwc/panel/panel.js': 'panel'}}});
+    assert.match(pushed('diff', '--name-status', `${TAG}^`, 'main'), /^D\t.*gone\.js$/m);
+    assert.equal(tagged(), tip());
+  });
+
+  it('stays when the file it would vouch for was written by a read that then failed', () => {
+    const before = git('rev-parse', 'HEAD');
+    deployed();
+    const {status, summary} = run({files: {...ORG.files, ApexClass: {'classes/A.cls': 'half'}}});
+    assert.equal(status, 0);
+    assert.match(summary, /ApexClass \| not written/);
+    assert.match(summary, /was not moved from/);
+    assert.equal(tagged(), before);
+  });
+
+  it('is left to a deployment that finished meanwhile, and nothing is committed over what it deployed', () => {
+    deployed();
+    const live = change('force-app/moved/classes/A.cls', 'being deployed');
+    const {status, output, ...ran} = run({deploys: live});
+    assert.equal(status, 1);
+    assert.match(output, /::error::A deployment from this branch finished while the import ran.*Run the import again\./);
+    assert.equal(tip(), live);
+    assert.equal(tagged(), live);
+    assert.deepEqual(writes(ran), []);
   });
 
   it('counts a change waiting though its message is that of an import', () => {
@@ -419,7 +483,7 @@ describe('the tag deployments start from, after an import', () => {
     assert.equal(tagged(), before);
   });
 
-  it('stays, in a run that still succeeds, when it cannot be read, the history is missing or GitHub refuses', () => {
+  it('stays, in a run that still succeeds, when the history is missing or GitHub refuses', () => {
     const before = git('rev-parse', 'HEAD');
     deployed();
     const refused = run({tagless: true});
@@ -434,13 +498,15 @@ describe('the tag deployments start from, after an import', () => {
     assert.match(shallow.output, /::warning::Could not tell what ci\/deployed\/main records.*fetch-depth: 0/);
     rmSync(join(repo, '.git/shallow'));
 
-    // Nothing to push by now, so the remote is only asked for the tag.
-    git('remote', 'set-url', 'origin', join(root, 'nowhere.git'));
-    const unread = run();
-    assert.equal(unread.status, 0, unread.output);
-    assert.match(unread.summary, /was not moved: what it records could not be read/);
-    assert.deepEqual([...writes(shallow), ...writes(unread)], []);
+    assert.deepEqual(writes(shallow), []);
     assert.equal(tagged(), before);
+  });
+
+  it('is read before the org is, so a repository that cannot be reached stops the run at once', () => {
+    git('remote', 'set-url', 'origin', join(root, 'nowhere.git'));
+    const {status, log} = run();
+    assert.equal(status, 1);
+    assert.equal(log.some(({ask}) => ask), false);
   });
 
   it('is named after the branch, slashes and all', () => {

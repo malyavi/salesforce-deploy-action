@@ -16,7 +16,8 @@ import {ACCESS_TOKEN, INSTANCE_URL, MALYAVI_URL, ORG_ID} from './org.mjs';
  * `malyavi`, a refusal of every ask; `redirect`, where Malyavi sends every ask
  * on to; `orgUrl`, the org's address it answers when that is not the org's own;
  * `stale`, how many proofs are refused first; `tagless`, whether GitHub refuses
- * to write a tag.
+ * to write a tag; `deploys`, a commit that a deployment records as live, in the
+ * tag `ci/deployed/main`, while the import is reading.
  *
  * A tag is written through GitHub's API to the repository `origin` names, which
  * is where the import pushes too.
@@ -144,6 +145,10 @@ const ANSWERS = {
     }
     const retrieve = retrieves[Number(all(body, 'asyncProcessId')[0])];
     retrieve.readings += 1;
+    if (org.deploys) {
+      const origin = execFileSync('git', ['remote', 'get-url', 'origin'], {encoding: 'utf8'}).trim();
+      execFileSync('git', ['-C', origin, 'update-ref', 'refs/tags/ci/deployed/main', org.deploys]);
+    }
     if (retrieve.readings < 2) {
       return soap('<checkRetrieveStatusResponse><result><done>false</done><status>Pending</status><success>false</success>' +
         '<zipFile xsi:nil="true"/></result></checkRetrieveStatusResponse>');

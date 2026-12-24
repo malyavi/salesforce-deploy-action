@@ -5,7 +5,7 @@ import {resolveMalyavi}                                         from '../lib/con
 import {requireContained}                                       from '../lib/contained.mjs';
 import {error, group, printVerbatim, summary}                   from '../lib/core.mjs';
 import {withholdFromCommands}                                   from '../lib/exec.mjs';
-import {anchorImport}                                           from '../lib/import-anchor.mjs';
+import {anchorImport, readAnchor}                               from '../lib/import-anchor.mjs';
 import {commitImport}                                           from '../lib/import-commit.mjs';
 import {folderTypeOf, ownNames, plannedReads}                   from '../lib/import-scope.mjs';
 import {ConfigError, failureMessage, input, listInput}          from '../lib/inputs.mjs';
@@ -18,7 +18,7 @@ import {installToolchain}                                       from '../lib/too
 /**
  * Copies an org's own customizations into the repository, and commits what
  * changed. The tag deployments start from then moves to that commit, so that
- * none of them sends the org what was read from it.
+ * none of them sends the org what was read from it; see `lib/import-anchor.mjs`.
  *
  * Reads the types the org has, lists each one's components, retrieves the
  * org's own and writes them as source. A type or a folder that cannot be read
@@ -90,6 +90,7 @@ async function main() {
   }));
   await prepareProject(config);
 
+  const deployed = await readAnchor(config);
   console.log(`Reading org ${config.malyavi.orgId} through Malyavi at ${config.malyavi.url}.`);
   const org = metadataSoap(client, config);
   const scratch = await scratchDir();
@@ -102,7 +103,9 @@ async function main() {
     }
   }
 
-  const failures = reads.length > 0 ? await writeRetrieved(reads, {...config, scratch}) : [];
+  const {failures, asInOrg} = reads.length > 0
+    ? await writeRetrieved(reads, {...config, scratch})
+    : {failures: [], asInOrg: []};
   failures.forEach((why, index) => {
     if (why) {
       refuse(reads[index].rows, 'not written', why);
@@ -120,11 +123,19 @@ async function main() {
     );
   }
 
+  // A deployment that ended meanwhile changed the org after some of it was
+  // read, and committing that would put the old version back over the new.
+  if (await readAnchor(config) !== deployed) {
+    throw new ConfigError(
+      'A deployment from this branch finished while the import ran, so some of what was read may be out of date ' +
+      'and nothing was committed. Run the import again.'
+    );
+  }
   const isCommitted = await commitImport({...config, total, instanceUrl: org.instanceUrl()});
   console.log(isCommitted
     ? `Committed ${total} components.`
     : 'Nothing to commit: the repository already holds what the org has.');
-  await summary(`\n### What the next deployment starts from\n\n${await anchorImport({...config, isCommitted})}`);
+  await summary(`\n### What the next deployment starts from\n\n${await anchorImport({...config, deployed, asInOrg, isCommitted})}`);
 }
 
 /**

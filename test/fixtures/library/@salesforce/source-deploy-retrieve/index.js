@@ -1,5 +1,7 @@
 // The CLI's library with no CLI behind it. A "zip" is JSON, `{path: text}`: a
-// file the project holds is written where it is, a new one to main/default.
+// file the project holds is written where it is, a new one to main/default, and
+// what a bundle has and the org's has not is removed. A text of `half` is
+// written, and fails.
 // The real library is held to the same in test/convert-smoke.mjs.
 
 const fs = require('node:fs');
@@ -31,7 +33,14 @@ exports.MetadataApiRetrieve = class {
       }
       const target = held.find((one) => one.endsWith(path.sep + file)) ?? path.join(output, 'main/default', file);
       fs.mkdirSync(path.dirname(target), {recursive: true});
+      if (file.startsWith('lwc/')) {
+        fs.readdirSync(path.dirname(target)).filter((one) => !(path.posix.join(path.posix.dirname(file), one) in files))
+          .forEach((one) => fs.rmSync(path.join(path.dirname(target), one)));
+      }
       fs.writeFileSync(target, text);
+      if (text === 'half') {
+        throw new Error(`Component conversion failed: ${file}`);
+      }
     }
   }
 };

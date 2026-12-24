@@ -22,6 +22,8 @@ const put = (path, text) => {
 const xml = (type, body = '') =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<${type} xmlns="http://soap.sforce.com/2006/04/metadata">${body}</${type}>\n`;
 
+const label = (name) => `<labels><fullName>${name}</fullName><language>en_US</language><value>${name}</value></labels>`;
+
 /** One retrieve as `scripts/import.mjs` leaves it: the zip the org answers and the manifest it was asked with. */
 async function read(name, types, files) {
   for (const [path, text] of Object.entries(files)) {
@@ -36,6 +38,10 @@ put('repo/sfdx-project.json', JSON.stringify({packageDirectories: [{path: 'force
 put('repo/.forceignore', '**/Ignored.cls*\n');
 put('repo/force-app/moved/classes/A.cls', 'old');
 put('repo/force-app/moved/classes/A.cls-meta.xml', xml('ApexClass'));
+put('repo/force-app/main/default/labels/CustomLabels.labels-meta.xml', xml('CustomLabels', label('Mine') + label('Shared')));
+put('repo/force-app/main/default/lwc/panel/panel.js', 'old');
+put('repo/force-app/main/default/lwc/panel/helper.js', 'only here');
+put('repo/force-app/main/default/lwc/panel/panel.js-meta.xml', xml('LightningComponentBundle'));
 put('repo/force-app/main/default/objects/Account/Account.object-meta.xml', xml('CustomObject', '<enableFeeds>true</enableFeeds>'));
 
 const reads = [
@@ -48,18 +54,27 @@ const reads = [
   await read('reports', [{name: 'Report', members: ['Sales', 'Sales/Won']}], {
     'reports/Sales-meta.xml': xml('ReportFolder', '<name>Sales</name>'), 'reports/Sales/Won.report': xml('Report', '<name>Won</name>')
   }),
+  await read('bundles', [{name: 'LightningComponentBundle', members: ['panel']}], {
+    'lwc/panel/panel.js': 'new', 'lwc/panel/panel.js-meta.xml': xml('LightningComponentBundle')
+  }),
+  await read('labels', [{name: 'CustomLabel', members: ['Shared', 'Theirs']}], {
+    'labels/CustomLabels.labels': xml('CustomLabels', label('Shared') + label('Theirs'))
+  }),
   {zip: join(root, 'missing.zip'), manifest: join(root, 'classes.xml')}
 ];
 
 process.chdir(join(root, 'repo'));
-const failures = await writeRetrieved(reads, {sourceDirs: ['force-app'], scratch: root});
-const written = execFileSync('find', ['force-app', '-type', 'f'], {encoding: 'utf8'}).trim().split('\n').sort();
+const {failures, asInOrg} = await writeRetrieved(reads, {sourceDirs: ['force-app'], scratch: root});
+const held = execFileSync('find', ['force-app', '-type', 'f'], {encoding: 'utf8'}).trim().split('\n').sort();
 
-assert.deepEqual(failures.slice(0, 3), [null, null, null]);
-assert.match(failures[3], /ENOENT/);
-assert.deepEqual(written, [
+assert.deepEqual(failures.slice(0, 5), [null, null, null, null, null]);
+assert.match(failures[5], /ENOENT/);
+assert.deepEqual(held, [
   'force-app/main/default/classes/B.cls',
   'force-app/main/default/classes/B.cls-meta.xml',
+  'force-app/main/default/labels/CustomLabels.labels-meta.xml',
+  'force-app/main/default/lwc/panel/panel.js',
+  'force-app/main/default/lwc/panel/panel.js-meta.xml',
   'force-app/main/default/objects/Account/Account.object-meta.xml',
   'force-app/main/default/objects/Account/fields/Tier__c.field-meta.xml',
   'force-app/main/default/reports/Sales.reportFolder-meta.xml',
@@ -71,4 +86,14 @@ assert.equal(readFileSync('force-app/moved/classes/A.cls', 'utf8'), 'new A');
 assert.equal(existsSync('force-app/main/default/classes/A.cls'), false);
 // A read of the fields alone leaves what the object's own file says.
 assert.match(readFileSync('force-app/main/default/objects/Account/Account.object-meta.xml', 'utf8'), /enableFeeds/);
+// Replaced whole. If a CLI starts adding to it instead, a label only the
+// repository has would pass for the org's.
+const labels = readFileSync('force-app/main/default/labels/CustomLabels.labels-meta.xml', 'utf8');
+assert.deepEqual([...labels.matchAll(/<fullName>(.*?)<\/fullName>/g)].map(([, name]) => name).sort(), ['Shared', 'Theirs']);
+// As the org has them: every file but the one the library left alone, and the one
+// it removed from a bundle, since the org's bundle is without it.
+assert.deepEqual(asInOrg.filter((path) => !held.includes(path)), ['force-app/main/default/lwc/panel/helper.js']);
+assert.deepEqual(held.filter((path) => !asInOrg.includes(path)), [
+  'force-app/main/default/objects/Account/Account.object-meta.xml'
+]);
 console.log('The CLI\'s library writes retrieved components where the repository keeps them.');

@@ -45,7 +45,7 @@ Four details follow from that:
   branch reset it describes history that is no longer there, so the run falls
   back to `before-sha` and says so in the log.
 - **An import moves it too**, because the org already has what was read from it.
-  It leaves the tag alone while a change is waiting to be deployed; see
+  It leaves the tag alone while a change may be waiting to be deployed; see
   [Copying an org into its repository](#copying-an-org-into-its-repository).
 
 ## What a run does
@@ -260,17 +260,26 @@ It moves when there was nothing to commit as well, so running the import again g
 a repository imported by an older release its tag. The run's summary says where the
 tag points, or why it was not moved:
 
-- **It stays while a change is waiting to be deployed**, one whose deployment failed
-  or is still running included, since moving it would leave that change out for good.
-  The next deployment then carries the change and what was imported with it. A change
-  is waiting when a file in the package directories differs from the tagged commit
-  for any reason but an earlier import.
-- **It stays when the import fails**, when the branch does not take the commit, and
-  when the tag cannot be read.
-- **A repository with no tag gets one**, and metadata it held before the import then
-  counts as deployed too. No deployment would have carried it before either: the
-  first one starts from its own push. If the org does not have some of it, deploy
-  that yourself.
+- **It stays while a change may be waiting to be deployed**, since moving it would
+  leave that change out for good. The next deployment then carries the change and
+  what was imported with it. The import has just read the org, so it goes by that and
+  not by who committed what: the tag moves when every file that differs from the
+  tagged commit is exactly as this run read it. A file from another org's import, or
+  of a type that could not be read, keeps it where it is. So does one an earlier
+  import brought in and the org has since lost: delete it, or let a deployment put it
+  back.
+- **A change the import undid is named.** A component changed on the branch and not
+  deployed is set back to what the org has, as any other, and no deployment would
+  bring the change back.
+- **A repository with no tag gets one**, and the summary names the files that were
+  not read from the org. They count as deployed from then on. No deployment would
+  have carried them before either: the first one starts from its own push.
+- **It stays when the import fails**, and when the branch does not take the commit.
+
+**A deployment that finishes while the import runs stops it**, before anything is
+committed: some of what was read may be older than what was deployed. Run it again.
+One still running when the import ends cannot be seen, so import when none is; the
+files it was deploying are then among those the summary names as undone.
 
 **A type that cannot be read does not stop the rest**, and neither does a folder
 of reports, dashboards or email templates. The run's summary names it and why,
@@ -279,8 +288,9 @@ the kinds of sharing rule, are imported together or not at all, so a file in the
 repository is never replaced by part of one.
 
 The run fails when nothing could be read, when Malyavi declines, and when the
-branch was changed meanwhile, which running it again settles. When Malyavi cannot
-be reached, the run keeps asking for about five minutes before it gives up.
+branch was changed or deployed meanwhile, which running it again settles. When
+Malyavi cannot be reached, the run keeps asking for about five minutes before it
+gives up.
 
 **What it leaves out:**
 
