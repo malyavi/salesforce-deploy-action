@@ -490,7 +490,8 @@ answer from one description of an org (`test/fixtures/org.mjs`), and holds the
 outputs, the summary and the anchor to be the same.
 
 `test/import.test.mjs` runs the whole import against a stand-in for Malyavi, the
-org and the CLI's library. The library itself is the CLI's own and may change
+org, GitHub's tags and the CLI's library, and holds the anchor to move or stay as
+described above. The library itself is the CLI's own and may change
 with its version, so CI installs the version the import workflow pins and runs
 `test/convert-smoke.mjs` with it: change the pin and that is what says whether
 the import still works.
