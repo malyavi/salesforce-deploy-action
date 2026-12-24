@@ -1,27 +1,24 @@
-import {mkdir, mkdtemp, writeFile}                     from 'node:fs/promises';
-import {tmpdir}                                        from 'node:os';
-import {join, resolve}                                 from 'node:path';
-import {resolveMalyavi}                                from '../lib/config.mjs';
-import {requireContained}                              from '../lib/contained.mjs';
-import {error, group, printVerbatim, summary}          from '../lib/core.mjs';
-import {withholdFromCommands}                          from '../lib/exec.mjs';
-import {commitImport}                                  from '../lib/import-commit.mjs';
-import {folderTypeOf, ownNames, plannedReads}          from '../lib/import-scope.mjs';
-import {ConfigError, failureMessage, input, listInput} from '../lib/inputs.mjs';
-import {
-  errorTitle,
-  JOB_SECRETS,
-  malyaviClient,
-  MalyaviRefusal
-}                                                      from '../lib/malyavi.mjs';
-import {renderPackageXml}                              from '../lib/manifest.mjs';
-import {escaped, metadataSoap}                         from '../lib/metadata-soap.mjs';
-import {writeRetrieved}                                from '../lib/retrieved.mjs';
-import {installToolchain}                              from '../lib/toolchain.mjs';
+import {mkdir, mkdtemp, writeFile}                              from 'node:fs/promises';
+import {tmpdir}                                                 from 'node:os';
+import {join, resolve}                                          from 'node:path';
+import {resolveMalyavi}                                         from '../lib/config.mjs';
+import {requireContained}                                       from '../lib/contained.mjs';
+import {error, group, printVerbatim, summary}                   from '../lib/core.mjs';
+import {withholdFromCommands}                                   from '../lib/exec.mjs';
+import {anchorImport}                                           from '../lib/import-anchor.mjs';
+import {commitImport}                                           from '../lib/import-commit.mjs';
+import {folderTypeOf, ownNames, plannedReads}                   from '../lib/import-scope.mjs';
+import {ConfigError, failureMessage, input, listInput}          from '../lib/inputs.mjs';
+import {errorTitle, JOB_SECRETS, malyaviClient, MalyaviRefusal} from '../lib/malyavi.mjs';
+import {renderPackageXml}                                       from '../lib/manifest.mjs';
+import {escaped, metadataSoap}                                  from '../lib/metadata-soap.mjs';
+import {writeRetrieved}                                         from '../lib/retrieved.mjs';
+import {installToolchain}                                       from '../lib/toolchain.mjs';
 
 /**
  * Copies an org's own customizations into the repository, and commits what
- * changed.
+ * changed. The tag deployments start from then moves to that commit, so that
+ * none of them sends the org what was read from it.
  *
  * Reads the types the org has, lists each one's components, retrieves the
  * org's own and writes them as source. A type or a folder that cannot be read
@@ -127,6 +124,7 @@ async function main() {
   console.log(isCommitted
     ? `Committed ${total} components.`
     : 'Nothing to commit: the repository already holds what the org has.');
+  await summary(`\n### What the next deployment starts from\n\n${await anchorImport({...config, isCommitted})}`);
 }
 
 /**

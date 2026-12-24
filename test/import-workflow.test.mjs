@@ -43,7 +43,11 @@ describe('the published import workflow', () => {
   it('has no script of its own, no secret and no git credential on disk', () => {
     assert.doesNotMatch(JOBS, /\brun:/);
     assert.doesNotMatch(CODE, /secrets\.|\bvars\.|actions\/cache|(?<!package-manager-)cache: /);
-    assert.match(JOBS, /uses: actions\/checkout@.*\n {8}with:\n {10}ref: \${{ github\.ref }}\n {10}persist-credentials: false\n/);
+    assert.match(JOBS, /uses: actions\/checkout@.*\n {8}with:\n {10}ref: \${{ github\.ref }}\n {10}fetch-depth: 0\n {10}persist-credentials: false\n/);
+  });
+
+  it('checks out the history, without which a change waiting to be deployed cannot be seen', () => {
+    assert.match(JOBS, /uses: actions\/checkout@.*\n {8}with:\n(?: {10}.*\n)* {10}fetch-depth: 0\n/);
   });
 
   it('takes these inputs and no others, and none decides the branch, the org\'s address or a command', () => {
