@@ -33,7 +33,7 @@ So a successful run moves a tag — `ci/deployed/<environment>` by default — t
 commit it deployed, and the next run diffs from there. A tag moved only on
 success cannot drift that way.
 
-Three details follow from that:
+Four details follow from that:
 
 - **A check-only run never moves it.** Nothing reached the org, so the tag would
   be claiming a deployment that did not happen, and the next real delta would
@@ -44,6 +44,9 @@ Three details follow from that:
 - **A tag the target does not descend from is ignored.** After a force-push or a
   branch reset it describes history that is no longer there, so the run falls
   back to `before-sha` and says so in the log.
+- **An import moves it too**, because the org already has what was read from it.
+  It leaves the tag alone while a change may be waiting to be deployed; see
+  [Copying an org into its repository](#copying-an-org-into-its-repository).
 
 ## What a run does
 
@@ -134,7 +137,7 @@ jobs:
     permissions:
       contents: write   # a successful deployment moves the anchor tag
       id-token: write   # the job proves to Malyavi which workflow it is
-    uses: malyavi/salesforce-deploy-action/.github/workflows/deploy.yml@v2.5.1
+    uses: malyavi/salesforce-deploy-action/.github/workflows/deploy.yml@v2.6.0
     with:
       org-id: 00Dxx0000001gERAAY
       malyavi-url: https://malyavi.example   # as Malyavi gives it for the org
@@ -230,9 +233,9 @@ on:
 jobs:
   malyavi:
     permissions:
-      contents: write   # the run commits what it read
+      contents: write   # the run commits what it read and moves the anchor tag
       id-token: write   # the job proves to Malyavi which workflow it is
-    uses: malyavi/salesforce-deploy-action/.github/workflows/import.yml@v2.5.1
+    uses: malyavi/salesforce-deploy-action/.github/workflows/import.yml@v2.6.0
     with:
       org-id: 00Dxx0000001gERAAY
       malyavi-url: https://malyavi.example   # as Malyavi gives it for the org
@@ -251,6 +254,33 @@ back into itself. Run again, it commits only what changed in the org since.
 Something deleted in the org stays in the repository. A large org takes a while:
 the job may run for three hours.
 
+**The anchor tag moves to the import's commit**, `ci/deployed/<branch>`, so the next
+deployment and the next pull request's validation carry only what changes after it.
+It moves when there was nothing to commit as well, so running the import again gives
+a repository imported by an older release its tag. The run's summary says where the
+tag points, or why it was not moved:
+
+- **It stays while a change may be waiting to be deployed**, since moving it would
+  leave that change out for good. The next deployment then carries the change and
+  what was imported with it. The import has just read the org, so it goes by that and
+  not by who committed what: the tag moves when every file that differs from the
+  tagged commit is exactly as this run read it. A file from another org's import, or
+  of a type that could not be read, keeps it where it is. So does one an earlier
+  import brought in and the org has since lost: delete it, or let a deployment put it
+  back.
+- **A change the import undid is named.** A component changed on the branch and not
+  deployed is set back to what the org has, as any other, and no deployment would
+  bring the change back.
+- **A repository with no tag gets one**, and the summary names the files that were
+  not read from the org. They count as deployed from then on. No deployment would
+  have carried them before either: the first one starts from its own push.
+- **It stays when the import fails**, and when the branch does not take the commit.
+
+**A deployment that finishes while the import runs stops it**, before anything is
+committed: some of what was read may be older than what was deployed. Run it again.
+One still running when the import ends cannot be seen, so import when none is; the
+files it was deploying are then among those the summary names as undone.
+
 **A type that cannot be read does not stop the rest**, and neither does a folder
 of reports, dashboards or email templates. The run's summary names it and why,
 beside the count of every type that was imported. Types that share a file, such as
@@ -258,8 +288,9 @@ the kinds of sharing rule, are imported together or not at all, so a file in the
 repository is never replaced by part of one.
 
 The run fails when nothing could be read, when Malyavi declines, and when the
-branch was changed meanwhile, which running it again settles. When Malyavi cannot
-be reached, the run keeps asking for about five minutes before it gives up.
+branch was changed or deployed meanwhile, which running it again settles. When
+Malyavi cannot be reached, the run keeps asking for about five minutes before it
+gives up.
 
 **What it leaves out:**
 
@@ -469,7 +500,8 @@ answer from one description of an org (`test/fixtures/org.mjs`), and holds the
 outputs, the summary and the anchor to be the same.
 
 `test/import.test.mjs` runs the whole import against a stand-in for Malyavi, the
-org and the CLI's library. The library itself is the CLI's own and may change
+org, GitHub's tags and the CLI's library, and holds the anchor to move or stay as
+described above. The library itself is the CLI's own and may change
 with its version, so CI installs the version the import workflow pins and runs
 `test/convert-smoke.mjs` with it: change the pin and that is what says whether
 the import still works.

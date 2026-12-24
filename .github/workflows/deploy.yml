@@ -124,7 +124,8 @@ jobs:
           PROJECT
 
       # The delta starts from `ci/deployed/<branch>`, the tag the action moves
-      # after each deployment that succeeded. `before-sha` is for the first one,
+      # after each deployment that succeeded and an import moves to its commit,
+      # which holds what the org already has. `before-sha` is for the first one,
       # before there is a tag: the commit the branch pointed at before this push.
       #
       # `quick-deploy` promotes the pull request's validation, recorded as
@@ -133,7 +134,7 @@ jobs:
       # so it has to be what the validate workflow calls the same org: the
       # branch.
       - name: Deploy the changed metadata
-        uses: malyavi/salesforce-deploy-action@v2.5.1
+        uses: malyavi/salesforce-deploy-action@v2.6.0
         with:
           malyavi-org-id: ${{ inputs.org-id }}
           malyavi-url: ${{ inputs.malyavi-url }}

@@ -4,7 +4,8 @@ name: Malyavi import
 # customizations into its metadata branch: custom objects and fields, flows,
 # Apex, layouts, pages, components, reports, permission sets and the rest, so
 # the repository starts from what the org is. Run again, it commits only what
-# changed in the org since.
+# changed in the org since. The tag deployments start from, `ci/deployed/<branch>`,
+# then moves to the import's commit, unless a change is waiting to be deployed.
 #
 #   on:
 #     workflow_dispatch:
@@ -67,7 +68,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
-      # The run commits what it read to the branch.
+      # The run commits what it read to the branch, and moves the tag.
       contents: write
       id-token: write
     steps:
@@ -79,15 +80,17 @@ jobs:
           package-manager-cache: false
 
       # The branch as it is now, not as it was when the run was asked for: one
-      # that waited for another import has that one's commit to build on.
+      # that waited for another import has that one's commit to build on. With its
+      # history, which says whether a change is waiting to be deployed.
       - name: Check out the branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.ref }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Import the org's customizations
-        uses: malyavi/salesforce-deploy-action/import@v2.5.1
+        uses: malyavi/salesforce-deploy-action/import@v2.6.0
         with:
           malyavi-org-id: ${{ inputs.org-id }}
           malyavi-url: ${{ inputs.malyavi-url }}

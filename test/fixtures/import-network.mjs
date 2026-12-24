@@ -1,3 +1,4 @@
+import {execFileSync, spawnSync}                         from 'node:child_process';
 import {appendFileSync}                                  from 'node:fs';
 import {ACCESS_TOKEN, INSTANCE_URL, MALYAVI_URL, ORG_ID} from './org.mjs';
 
@@ -14,7 +15,12 @@ import {ACCESS_TOKEN, INSTANCE_URL, MALYAVI_URL, ORG_ID} from './org.mjs';
  * how many asks Malyavi fails, `after` how many it answered;
  * `malyavi`, a refusal of every ask; `redirect`, where Malyavi sends every ask
  * on to; `orgUrl`, the org's address it answers when that is not the org's own;
- * `stale`, how many proofs are refused first.
+ * `stale`, how many proofs are refused first; `tagless`, whether GitHub refuses
+ * to write a tag; `deploys`, a commit that a deployment records as live, in the
+ * tag `ci/deployed/main`, while the import is reading.
+ *
+ * A tag is written through GitHub's API to the repository `origin` names, which
+ * is where the import pushes too.
  */
 const org = JSON.parse(process.env.FAKE_ORG || '{}');
 const soon = globalThis.setTimeout;
@@ -39,8 +45,27 @@ let audience = '';
 let stale = org.stale ?? 0;
 const retrieves = [];
 
-globalThis.fetch = async (address, {headers = {}, body = ''} = {}) => {
+/** GitHub's two ways to write a tag: PATCH moves one, and POST makes one. */
+function github(method, path, {ref, sha}) {
+  const name = ref ?? path.replace('/git/refs/', 'refs/');
+  log({github: `${method} ${path}`, ref: name, sha});
+  if (org.tagless) {
+    return json(403, {message: 'Resource not accessible by integration'});
+  }
+  const origin = execFileSync('git', ['remote', 'get-url', 'origin'], {encoding: 'utf8'}).trim();
+  const isThere = spawnSync('git', ['-C', origin, 'show-ref', '--verify', '--quiet', name]).status === 0;
+  if (isThere !== (method === 'PATCH')) {
+    return json(422, {message: isThere ? 'Reference already exists' : 'Reference does not exist'});
+  }
+  execFileSync('git', ['-C', origin, 'update-ref', name, sha]);
+  return json(200, {ref: name, object: {sha}});
+}
+
+globalThis.fetch = async (address, {method = 'GET', headers = {}, body = ''} = {}) => {
   const url = String(address);
+  if (url.startsWith('https://api.github.com/')) {
+    return github(method, url.replace(/.*\/repos\/[^/]+\/[^/]+/, ''), JSON.parse(body));
+  }
   if (url.startsWith('https://identity.test/')) {
     audience = new URL(url).searchParams.get('audience');
     log({identity: audience});
@@ -72,7 +97,15 @@ globalThis.fetch = async (address, {headers = {}, body = ''} = {}) => {
   const [, call] = body.match(/<soapenv:Body><m:(\w+)>/);
   const [type] = all(body, 'type');
   const [folder] = all(body, 'folder');
-  log({call, type, folder, url, authorization: headers.Authorization, token: all(body, 'sessionId')[0], proof: all(body, 'proof')[0]});
+  log({
+    call,
+    type,
+    folder,
+    url,
+    authorization: headers.Authorization,
+    token: all(body, 'sessionId')[0],
+    proof: all(body, 'proof')[0]
+  });
   if (stale > 0) {
     stale -= 1;
     return fault('INVALID_SESSION_ID', 'Invalid Session ID found in SessionHeader');
@@ -112,6 +145,10 @@ const ANSWERS = {
     }
     const retrieve = retrieves[Number(all(body, 'asyncProcessId')[0])];
     retrieve.readings += 1;
+    if (org.deploys) {
+      const origin = execFileSync('git', ['remote', 'get-url', 'origin'], {encoding: 'utf8'}).trim();
+      execFileSync('git', ['-C', origin, 'update-ref', 'refs/tags/ci/deployed/main', org.deploys]);
+    }
     if (retrieve.readings < 2) {
       return soap('<checkRetrieveStatusResponse><result><done>false</done><status>Pending</status><success>false</success>' +
         '<zipFile xsi:nil="true"/></result></checkRetrieveStatusResponse>');
